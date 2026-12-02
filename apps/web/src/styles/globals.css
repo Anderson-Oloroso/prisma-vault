@@ -17,36 +17,36 @@
 }
 
 :root {
-  --pv-background: #f6f8fb;
+  --pv-background: #faf7f7;
   --pv-foreground: #0f172a;
   --pv-surface: #ffffff;
-  --pv-surface-elevated: #eef2f7;
-  --pv-border: #cbd5e1;
-  --pv-muted: #e2e8f0;
-  --pv-muted-foreground: #475569;
-  --pv-accent: #0f4c81;
+  --pv-surface-elevated: #f3ecee;
+  --pv-border: #dfd3d6;
+  --pv-muted: #eee4e6;
+  --pv-muted-foreground: #5b5259;
+  --pv-accent: #8f1128;
   --pv-accent-foreground: #ffffff;
-  --pv-destructive: #b91c1c;
+  --pv-destructive: #dc2626;
   --pv-destructive-foreground: #ffffff;
   --pv-success: #0f766e;
-  --pv-warning: #b45309;
+  --pv-warning: #c2410c;
   color-scheme: light;
 }
 
 .dark {
-  --pv-background: #090e1a;
-  --pv-foreground: #f1f5f9;
-  --pv-surface: #111827;
-  --pv-surface-elevated: #1e293b;
-  --pv-border: #334155;
-  --pv-muted: #1e293b;
+  --pv-background: #0b0f19;
+  --pv-foreground: #f8fafc;
+  --pv-surface: #121725;
+  --pv-surface-elevated: #1b2234;
+  --pv-border: #2c2734;
+  --pv-muted: #1b2030;
   --pv-muted-foreground: #94a3b8;
-  --pv-accent: #38bdf8;
-  --pv-accent-foreground: #082f49;
+  --pv-accent: #c81d38;
+  --pv-accent-foreground: #fff5f6;
   --pv-destructive: #ef4444;
   --pv-destructive-foreground: #ffffff;
   --pv-success: #2dd4bf;
-  --pv-warning: #f59e0b;
+  --pv-warning: #ff6b35;
   color-scheme: dark;
 }
 
