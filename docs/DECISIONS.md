@@ -110,7 +110,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-02
 - **Contexto:** Prisma Vault maneja datos relacionales críticos (sesiones con familias de tokens, credenciales WebAuthn, códigos de recuperación de un solo uso, auditoría inmutable, concurrencia optimista en ítems cifrados) junto con documentos binarios cifrados de hasta **50 MB** por archivo.
-- **Decisión:** Combinar **PostgreSQL 17** con enfoque **SQL-First** (`database/{ddl,dml,dql}`) y **Prisma ORM** para consultas tipadas, **Redis 7** para estado efímero (rate-limiting, challenges WebAuthn, token family revocation), y almacenamiento de objetos compatible S3 (**MinIO** en local, **Cloudflare R2** en producción) para chunks binarios cifrados.
+- **Decisión:** Combinar **PostgreSQL 17** con enfoque **SQL-First** (`database/{ddl,dml,dql}`) y **Prisma ORM** para consultas tipadas, **Redis 7** para estado efímero (rate-limiting, challenges WebAuthn, token family revocation), y almacenamiento de objetos compatible S3 (**MinIO** en local mediante las imágenes públicas compatibles `pgsty/silo` + `pgsty/mc` tras el retiro de `minio/minio` en Docker Hub, y **Cloudflare R2** en producción) para chunks binarios cifrados.
 - **Alternativas Descartadas:**
   - *Almacenar documentos de 50 MB como `BYTEA` o Large Objects dentro de PostgreSQL:*
     - **Pros:** Backups en un único artefacto (`pg_dump`).
