@@ -7,7 +7,27 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ## [Unreleased]
 
 ### Planned
-- **Fase 0 / Bloque 1:** Bootstrap del monorepo `pnpm 10`, `.gitignore`, `.env.example`, ESLint `no-restricted-imports`, `infra/docker/docker-compose.yml`, scripts SQL-First (`database/{ddl,dml,dql}`) y diseño base en `apps/web`.
+- **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
+
+## [0.2.0] - 2026-12-02
+
+### Added
+- **Monorepo completo (`pnpm@10.12.1`):** paquetes `packages/shared`, `packages/crypto`, `apps/api` y `apps/web`, más esquema SQL-First PostgreSQL 17 (`database/{ddl,dml,dql}`) con Row-Level Security (RLS) en 6 tablas y trigger inmutable `trg_audit_logs_immutable`, Prisma 6.19.3 y entorno Docker local (`postgres`, `redis`, `minio`, `mailpit`).
+- **Criptografía Zero-Knowledge 100% cliente e interfaz web:** `Argon2id` + `HKDF-SHA-256` + `XChaCha20-Poly1305` con streaming de documentos por chunks de 1 MiB en Web Worker, 2FA sin SMS (WebAuthn/FIDO2 + TOTP), API Express 5 ESM con JWT Ed25519 + rotación de refresh tokens, y bóveda React 19 + Vite 6 + Tailwind v4 (contraseñas, códigos TOTP, llaves SSH, notas seguras y documentos cifrados).
+- **Módulo de Recuperación Resiliente Zero-Knowledge en 3 Capas (`ROCAV-L`):**
+  - *Recovery Key* BIP-39 de 24 palabras con *Key Wrapping* O(1) de la `DEK` y rotación obligatoria tras cada uso (`v1 -> v2`).
+  - Generador 100% client-side de Hoja de Emergencia imprimible (con interruptor para dejar el campo de Recovery Key en blanco y escribirla a mano) y compuerta obligatoria de verificación de 3 palabras durante el registro.
+  - Acceso de Emergencia por Contacto de Confianza (`X25519 + HKDF-SHA-256 + XChaCha20-Poly1305`) con *Dead Man's Switch* configurable (`48h`, `7d`, `14d`) y verificación de huella SAS.
+- **Identidad visual propia (`PrismaVaultLogo` + `favicon.svg`):** emblema geométrico facetado de prisma hexagonal sin escudo genérico, adaptable a modo claro y oscuro.
+- **Despliegue separado para `lotusneo.dev`:** `netlify.toml` (CSP estricta sin `'unsafe-inline'`, `theme-init.js` externo y SPA fallback), `render.yaml` (blueprint Docker con `buildFilter`), soporte TLS `rediss://` para Upstash Redis, alertas HTTPS vía Resend (`RESEND_API_KEY`), generador `pnpm secrets:gen` y guía `docs/DEPLOY_LOTUSNEO.md`.
+
+### Changed
+- Alineación de documentación maestra (`docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/DECISIONS.md`, `docs/TASK.md`) con `ADR-009` a `ADR-011` y modelo de amenazas del módulo de recuperación resiliente.
+
+### Fixed
+- Contratos *live* entre frontend y API (`fileId` AAD en documentos cifrados, guard CSRF `same-site` y flujo live de autenticación WebAuthn `startAuthentication`).
+- Auditoría de dependencias con `0` vulnerabilidades conocidas (`pnpm audit --audit-level=low`) tras actualizar `vitest` y fijar `pnpm.overrides` (`deepmerge-ts`, `effect`).
+- Eliminación de marca UTF-8 BOM (`EF BB BF`) en `apps/api/prisma/migrations/migration_lock.toml` y `20261201000000_init/migration.sql` que provocaba `Error: P3019` en Prisma.
 
 ## [0.1.1] - 2026-12-01
 
@@ -32,6 +52,7 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Fixed
 - Alineación cruzada entre los 8 documentos en `fix/docs-coherence` (`AuthProof`, formato `Secret Key` de 28 símbolos Base32 Crockford con checksum de 12 bits, esquema PostgreSQL 17 unificado, excepción de migraciones Prisma en `.gitignore` y sintaxis `erDiagram` en Mermaid).
 
-[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Anderson-Oloroso/prisma-vault/releases/tag/v0.1.0
