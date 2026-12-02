@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowLeft, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, KeyRound, RefreshCw } from 'lucide-react';
 import type { RecoveryVerifyResponse } from '@prisma-vault/shared';
 import { useVaultSession } from '../../app/VaultSessionProvider';
 import { Alert } from '../../components/ui/alert';
@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
+import { PrismaVaultLogo } from '../../components/brand/PrismaVaultLogo';
 import { cryptoClient } from '../../lib/crypto-client';
 import { generateRecoveryCodes, type EmergencyKitPayload } from '../../lib/emergency-kit-pdf';
 import { EmergencyKitModal } from './EmergencyKitModal';
@@ -130,7 +131,7 @@ export function RecoverMasterPasswordPage({ onBackToUnlock }: { onBackToUnlock: 
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-lg">
-              <ShieldCheck className="h-5 w-5 text-accent" />
+              <PrismaVaultLogo size={26} />
               Recuperar Bóveda con Recovery Key
             </CardTitle>
             <Button variant="ghost" size="sm" onClick={onBackToUnlock}>
