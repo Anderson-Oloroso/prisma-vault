@@ -9,6 +9,11 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Planned
 - **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`prisma-vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
 
+## [0.3.1] - 2026-12-02
+
+### Changed
+- **Refracción cálida amarillo/dorado + naranja + carmesí (`apps/web`):** añadidos tokens `--pv-accent-warm` (`#ea580c` / `#ff6b35`) y `--pv-accent-gold` (`#eab308` / `#ffd166`) en `globals.css`, degradado en botones primarios (`Button`), barra de progreso (`Progress`), franja superior de `AppShell`, badges y refracción tricolor en las 3 facetas de `PrismaVaultLogo` y `favicon.svg`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Changed
@@ -68,7 +73,8 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Fixed
 - Alineación cruzada entre los 8 documentos en `fix/docs-coherence` (`AuthProof`, formato `Secret Key` de 28 símbolos Base32 Crockford con checksum de 12 bits, esquema PostgreSQL 17 unificado, excepción de migraciones Prisma en `.gitignore` y sintaxis `erDiagram` en Mermaid).
 
-[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.0...v0.2.1
