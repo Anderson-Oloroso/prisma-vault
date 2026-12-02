@@ -15,7 +15,7 @@
 El sistema parte de una premisa operativa hostil: **el teléfono o la laptop principal pueden ser robados, confiscados o destruidos en cualquier momento**. Por ello, Prisma Vault:
 
 1. **No almacena ni deriva secretos en texto plano en el servidor:** Toda derivación de llaves (`Argon2id` + `HKDF-SHA-256`) y todo cifrado/descifrado (`XChaCha20-Poly1305`) ocurre exclusivamente dentro de un **Web Worker aislado** (`apps/web/src/workers/crypto.worker.ts`) en el navegador del usuario, usando el paquete puro cliente `packages/crypto` (prohibido en `apps/api` mediante regla estricta de ESLint).
-2. **Elimina la vulnerabilidad de punto único de fallo y prohíbe SMS:** Reemplaza el 2FA por SMS (vulnerable a *SIM swapping*) con autenticación **Dual-Secret** (`Master Password >= 16 caracteres` + `Secret Key` de 128 bits en Base32 Crockford `PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX`) combinada con **WebAuthn/FIDO2** (mínimo 2 llaves de seguridad registradas), **10 códigos de recuperación offline** con hash Argon2id y **TOTP RFC 6238** opcional (`otpauth`).
+2. **Elimina la vulnerabilidad de punto único de fallo y prohíbe SMS:** Reemplaza el 2FA por SMS (vulnerable a *SIM swapping*) con autenticación **Dual-Secret** (`Master Password >= 16 caracteres` + `Secret Key` de 128 bits + 12-bit checksum en Base32 Crockford `PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`) combinada con **WebAuthn/FIDO2** (mínimo 2 llaves de seguridad registradas), **10 códigos de recuperación offline** con hash Argon2id y **TOTP RFC 6238** opcional (`otpauth`).
 3. **Permite recuperación inmediata desde un navegador limpio:** Con la Hoja de Emergencia impresa (*Emergency Kit PDF*) + la Contraseña Maestra + un código de recuperación offline o llave física de respaldo, el propietario puede iniciar sesión desde un equipo ajeno confiable, revocar sesiones comprometidas (*Panic Lock*) y acceder de inmediato a sus credenciales y documentos cifrados.
 
 ---
@@ -29,7 +29,7 @@ La mayoría de los gestores convencionales o bóvedas improvisadas (notas cifrad
 
 ### 2.2 Garantías Criptográficas Fundamentales
 - **Confidencialidad y Autenticidad Zero-Knowledge:** El servidor PostgreSQL 17 y el almacenamiento de objetos (MinIO local / Cloudflare R2 producción) únicamente persisten *ciphertexts*, *nonces* de 192 bits, *tags* Poly1305 y metadatos mínimos no sensibles vinculados mediante **AAD** (*Additional Authenticated Data*).
-- **Aislamiento de Dominio de Llaves:** La `Master Password` y la `Secret Key` nunca abandonan el navegador. Con `HKDF-SHA-256` se separan criptográficamente `AuthKey` (re-hasheada en el servidor con `@node-rs/argon2`) y `VaultWrapKey (KEK)`, de modo que el servidor jamás puede derivar la `Vault DEK` (256 bits) ni siquiera conociendo `AuthKey`.
+- **Aislamiento de Dominio de Llaves:** La `Master Password` y la `Secret Key` nunca abandonan el navegador. Con `HKDF-SHA-256` (`prisma-vault:v1:auth-key` y `prisma-vault:v1:vault-wrap-key`) se separan criptográficamente `AuthKey` (desde la cual el Worker deriva `AuthProof = Argon2id(AuthKey, auth_salt)`, re-hasheada en el servidor con `@node-rs/argon2` como `auth_verifier_hash`) y `VaultWrapKey (KEK)`, de modo que el servidor jamás puede derivar la `Vault DEK` (256 bits) ni siquiera interceptando `AuthProof`.
 - **Resistencia a Ataques de Reordenamiento, Truncado y Sustitución:** Cada ítem de bóveda vincula `AAD = user_id || vault_id || item_id || item_version || schema_version`, y cada fragmento (*chunk* de 1 MiB) de documento legal cifra con una `FileKey` aleatoria única vinculada por `AAD = file_id || chunk_index || is_final_chunk`.
 - **Higiene de Memoria:** Buffers sensibles (`Uint8Array`) se limpian explícitamente con `zeroize()` (`Uint8Array.fill(0)`) tras completar operaciones criptográficas o al expirar/bloquear la sesión.
 
@@ -39,7 +39,7 @@ La mayoría de los gestores convencionales o bóvedas improvisadas (notas cifrad
 
 ### 3.1 In-Scope (Versión 1.0 — Producción Inicial)
 - **Autenticación Dual-Secret + Multi-Factor Fuerte:**
-  - Registro con `Master Password` (>= 16 caracteres) y generación cliente de `Secret Key` (`PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX`, 128 bits Base32 Crockford con suma de verificación).
+  - Registro con `Master Password` (>= 16 caracteres) y generación cliente de `Secret Key` (`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`, 28 símbolos Base32 Crockford: 128 bits + 12-bit checksum).
   - Generación offline en navegador de **Emergency Kit PDF** (`emergency-kit-pdf.ts`) para impresión física.
   - Autenticación FIDO2/WebAuthn (`@simplewebauthn/server` + `@simplewebauthn/browser`) exigiendo >= 2 credenciales de respaldo recomendadas y registro/verificación multi-llave.
   - 10 códigos de recuperación offline de un solo uso almacenados en servidor como hashes Argon2id (`recovery_codes`).
@@ -73,11 +73,11 @@ La mayoría de los gestores convencionales o bóvedas improvisadas (notas cifrad
 
 ### 4.1 Flujo 1: Registro Dual-Secret + Emisión de Hoja de Emergencia
 1. El usuario introduce correo electrónico normalizado y una `Master Password` (>= 16 caracteres, validada localmente por entropía).
-2. El frontend solicita al API un `user_server_salt` (o parámetro inicial de registro) y genera localmente en `crypto.worker.ts` una `Secret Key` aleatoria de 128 bits formateada como `PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX`.
+2. El frontend solicita al API `user_server_salt` y `auth_salt` mediante `POST /api/v1/auth/register/init`, y genera localmente en `crypto.worker.ts` una `Secret Key` aleatoria de 128 bits formateada en Base32 Crockford con checksum de 12 bits (`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`).
 3. El Web Worker calcula `salt = SHA-256(normalized_email || user_server_salt || SK)` y ejecuta `Argon2id` (`64 MiB`, `t=3`, `p=1`, `32 bytes`) obteniendo la `MasterKey`.
 4. Con `HKDF-SHA-256`, `MasterKey` se divide en:
-   - `AuthKey` -> enviada por HTTPS al API, donde `@node-rs/argon2` genera el hash persistido en `users`.
-   - `VaultWrapKey (KEK)` -> envuelve con `XChaCha20-Poly1305` una `Vault DEK` aleatoria de 256 bits recién generada.
+   - `AuthKey` (`prisma-vault:v1:auth-key`) -> el Worker deriva `AuthProof = Argon2id(AuthKey, auth_salt)` y lo envía por HTTPS al API, donde `@node-rs/argon2` genera `auth_verifier_hash` persistido en `users`.
+   - `VaultWrapKey (KEK)` (`prisma-vault:v1:vault-wrap-key`) -> envuelve con `XChaCha20-Poly1305` una `Vault DEK` aleatoria de 256 bits recién generada (`encrypted_dek` + `kek_nonce`).
 5. El cliente genera 10 códigos de recuperación offline (envía solo los códigos en el registro inicial sobre TLS para ser hasheados con Argon2id en el servidor y guardados en `recovery_codes`, o bien hashes derivados según contrato, descartando inmediatamente cualquier copia en claro del servidor).
 6. El navegador genera localmente en memoria el **Emergency Kit PDF** (`emergency-kit-pdf.ts`) que contiene correo, `Secret Key`, espacio manuscrito para recordar la pista/contraseña y los 10 códigos de recuperación offline. El usuario confirma la descarga/impresión antes de habilitar el uso completo.
 7. Se registra la primera credencial **WebAuthn/FIDO2** (y se recomienda registrar inmediatamente una segunda llave de respaldo).
@@ -85,11 +85,11 @@ La mayoría de los gestores convencionales o bóvedas improvisadas (notas cifrad
 ### 4.2 Flujo 2: Desbloqueo en Navegador Limpio (Zero-Trust / Equipo Ajeno)
 1. El usuario abre Prisma Vault en modo incógnito o navegador recién instalado. No existe estado previo en `localStorage` ni `IndexedDB`.
 2. Ingresa `Email`, `Master Password` y `Secret Key` (tecleada desde la Hoja de Emergencia impresa).
-3. El cliente solicita al API los parámetros públicos de KDF (`user_server_salt`, versión de algoritmo) mediante `POST /api/v1/auth/prelogin`.
-4. `crypto.worker.ts` deriva `MasterKey` (`Argon2id`) -> `AuthKey` y `VaultWrapKey (KEK)` en memoria aislada.
-5. El cliente envía `AuthKey` junto con la aserción WebAuthn/FIDO2 (o TOTP / código de recuperación offline si perdió su llave física).
-6. El servidor verifica `AuthKey` (`@node-rs/argon2`), valida el segundo factor, emite un **Access JWT** (EdDSA, 10 min, mantenido solo en RAM) y una cookie **Refresh Token** (`HttpOnly; Secure; SameSite=Strict`) registrada por familia en Redis 7.
-7. El servidor entrega `encrypted_vault_dek` y los `vault_items` cifrados; el Web Worker desenvuelve `Vault DEK` usando `KEK` y descifra los ítems únicamente en memoria volátil.
+3. El cliente solicita al API los parámetros públicos de KDF (`user_server_salt`, `auth_salt`, `kdf_params`) mediante `POST /api/v1/auth/prelogin`.
+4. `crypto.worker.ts` deriva `MasterKey` (`Argon2id`) -> `AuthKey` -> `AuthProof` y `VaultWrapKey (KEK)` en memoria aislada.
+5. El cliente envía `AuthProof` junto con la aserción WebAuthn/FIDO2 (o TOTP / código de recuperación offline si perdió su llave física).
+6. El servidor verifica `AuthProof` (`@node-rs/argon2` contra `auth_verifier_hash`), valida el segundo factor, emite un **Access JWT** (EdDSA, 10 min, mantenido solo en RAM) y una cookie **Refresh Token** (`HttpOnly; Secure; SameSite=Strict`) registrada por familia en Redis 7.
+7. El servidor entrega `encrypted_dek`, `kek_nonce` y los `vault_items` cifrados; el Web Worker desenvuelve `Vault DEK` usando `KEK` y descifra los ítems únicamente en memoria volátil.
 8. Al pulsar **Bloquear / Panic Lock** o cerrar la pestaña, la sesión RAM y `Vault DEK` se destruyen con `zeroize()` (`Uint8Array.fill(0)`).
 
 ### 4.3 Flujo 3: Carga y Descarga Cifrada de Documentos Legales (Hasta 50 MB)
@@ -106,7 +106,7 @@ La mayoría de los gestores convencionales o bóvedas improvisadas (notas cifrad
 1. **Escenario:** El propietario sufre el robo de su teléfono (donde tenía una llave de acceso o sesión) o su laptop.
 2. **Paso 1 — Acceso desde navegador limpio:** Desde cualquier computadora confiable, abre Prisma Vault e ingresa `Email + Master Password + Secret Key` (de su Emergency Kit físico).
 3. **Paso 2 — Autenticación de contingencia:** Al no contar con el dispositivo robado, selecciona *"Usar llave física de respaldo"* o *"Código de recuperación offline"* (consume 1 de los 10 códigos Argon2id de un solo uso).
-4. **Paso 3 — Activación de Panic / Revocación Global:** Ejecuta `POST /api/v1/emergency/revoke-all` (o activa el protocolo desde `/emergency`):
+4. **Paso 3 — Activación de Panic / Revocación Global:** Ejecuta `POST /api/v1/emergency/revoke-device` (con `revoke_all_sessions: true`) o activa `POST /api/v1/emergency/panic-lock` desde `/emergency`:
    - Invalida todas las familias de Refresh Tokens en Redis 7 (`revoked_at` en `sessions`).
    - Revoca específicamente la credencial WebAuthn asociada al dispositivo robado en `webauthn_credentials`.
    - Registra evento crítico en `audit_logs` con IP, User-Agent y marca temporal UTC.
