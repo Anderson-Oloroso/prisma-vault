@@ -1,0 +1,15 @@
+meta {
+  name: List Trusted Emergency Grants
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/emergency-access/grants
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}

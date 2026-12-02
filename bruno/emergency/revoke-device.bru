@@ -1,0 +1,25 @@
+meta {
+  name: Emergency Revoke Stolen Device
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/emergency/revoke-device
+  body: json
+  auth: bearer
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "revokeAllSessions": true
+  }
+}

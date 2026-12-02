@@ -101,7 +101,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Consecuencias:**
   - **Positivas:** Contratos Zod compartidos sin latencia de publicación, validación unificada en CI (KATs + unit + API + Playwright + `gitleaks`) y compilación independiente en Dockerfiles separados para `apps/web` y `apps/api`.
   - **Negativas / Riesgos:** Posibilidad accidental de mezclar dependencias de servidor en cliente o primitivas cliente en servidor si no se vigila el grafo de imports.
-  - **Mitigación:** Reglas ESLint bloqueantes en `.github/workflows/ci.yml` y revisión de `tsconfig.json` por paquete.
+  - **Mitigación:** Reglas ESLint bloqueantes en `.github/workflows/ci.yml` y revisión de `tsconfig.json` por paquete. *(Nota UI: se integran utilidades estándar de Tailwind v4 / shadcn/ui / RHF: `@tailwindcss/vite`, `lucide-react`, `clsx`, `tailwind-merge` y `@hookform/resolvers`).*
 
 ---
 
@@ -110,7 +110,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-02
 - **Contexto:** Prisma Vault maneja datos relacionales críticos (sesiones con familias de tokens, credenciales WebAuthn, códigos de recuperación de un solo uso, auditoría inmutable, concurrencia optimista en ítems cifrados) junto con documentos binarios cifrados de hasta **50 MB** por archivo.
-- **Decisión:** Combinar **PostgreSQL 17** con enfoque **SQL-First** (`database/{ddl,dml,dql}`) y **Prisma ORM** para consultas tipadas, **Redis 7** para estado efímero (rate-limiting, challenges WebAuthn, token family revocation), y almacenamiento de objetos compatible S3 (**MinIO** en local, **Cloudflare R2** en producción) para chunks binarios cifrados.
+- **Decisión:** Combinar **PostgreSQL 17** con enfoque **SQL-First** (`database/{ddl,dml,dql}`) y **Prisma ORM** para consultas tipadas, **Redis 7** para estado efímero (rate-limiting, challenges WebAuthn, token family revocation), y almacenamiento de objetos compatible S3 (**MinIO** en local mediante las imágenes públicas compatibles `pgsty/silo` + `pgsty/mc` tras el retiro de `minio/minio` en Docker Hub, y **Cloudflare R2** en producción) para chunks binarios cifrados.
 - **Alternativas Descartadas:**
   - *Almacenar documentos de 50 MB como `BYTEA` o Large Objects dentro de PostgreSQL:*
     - **Pros:** Backups en un único artefacto (`pg_dump`).
@@ -121,7 +121,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Consecuencias:**
   - **Positivas:** Aislamiento por Row-Level Security (RLS), triggers de inmutabilidad en `audit_logs`, descargas y subidas paralelas de chunks de 1 MiB directo contra R2/MinIO sin saturar el API Node.js, y paridad fiel entre entorno local Docker y producción.
   - **Negativas / Riesgos:** Dos superficies de respaldo a coordinar (PostgreSQL + objetos R2) y necesidad de mantener sincronizados `database/ddl/` con `prisma/schema.prisma`.
-  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site.
+  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site. *(Nota de implementación: se fija `@prisma/client` / `prisma` en `6.19.x` por estabilidad directa con PostgreSQL `citext`/RLS sin requerir adaptadores experimentales de driver, y `zod >= 4.6.6` alineado con `STACK_TECH.md`. Además, para mantener `pnpm audit --audit-level=low` en 0 vulnerabilidades, se actualiza `vitest` a `^5.1.2` y se fijan `pnpm.overrides` en `package.json` raíz para `deepmerge-ts >= 8.0.2` y `effect >= 3.22.1 < 4.0.0` usados por `@prisma/config`).*
 
 ---
 
@@ -162,3 +162,55 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
   - **Positivas:** Trazabilidad exacta de cada cambio criptográfico o de esquema SQL, reversión quirúrgica ante regresiones y validación CI obligatoria (KATs, E2E, `gitleaks`, `pnpm audit`) antes de fusionar a `main`.
   - **Negativas / Riesgos:** Ligera sobrecarga administrativa al abrir ramas por cada bloque de trabajo.
   - **Mitigación:** Plantilla de ramas y checklist por fase en `docs/TASK.md` para avanzar de forma fluida y ordenada.
+
+
+---
+
+## ADR-009: Key Wrapping Independiente con Recovery Key BIP-39 (24 Palabras) vs. Re-cifrado de Bóveda / Shamir Obligatorio
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** Bajo el esquema Dual-Secret inicial (`Master Password + Secret Key`), olvidar la `Master Password` implica la pérdida irreversible de la bóveda. Se requiere un mecanismo autónomo de recuperación que nunca exponga secretos al servidor y que permita cambiar la `Master Password` sin re-cifrar cientos de ítems ni documentos de 50 MB en Cloudflare R2.
+- **Decisión:** Implementar **Key Wrapping Independiente** con una **Recovery Key BIP-39 de 24 palabras (256 bits de entropía + 8 bits de checksum)** (`@scure/bip39`), derivando en `crypto.worker.ts` una llave independiente (`RK_KEK`) y un verificador de autenticación separado (`RecoveryAuthProof`) vía `Argon2id` + `HKDF-SHA-256`, para envolver una segunda copia exacta de `Vault DEK` (`users.recovery_encrypted_dek`). Cada uso fuerza rotación atómica obligatoria de la Recovery Key (`recovery_key_version++`).
+- **Alternativas Descartadas:**
+  - *Restablecimiento de contraseña por enlace de correo (modelo tradicional):* Inviable en Zero-Knowledge; implicaría que el servidor custodie `Vault DEK` o destruya los datos al resetear.
+  - *Re-cifrar toda la bóveda al recuperar la contraseña:* Costoso en ancho de banda/CPU con archivos de hasta 50 MB y propenso a estados corruptos a mitad de migración; innecesario gracias a la indirección de `Vault DEK` (**O(1)**).
+  - *Shamir's Secret Sharing (M-de-N) como único mecanismo obligatorio:* Excelente para custodias institucionales, pero introduce alta fricción operativa en uso personal si dos custodios pierden su fragmento. Se reserva como posible extensión futura, no como barrera del MVP resiliente.
+- **Consecuencias:**
+  - **Positivas:** Recuperación en O(1) sin re-cifrar datos; 24 palabras estándar son mucho menos propensas a error tipográfico manual que 64 caracteres hexadecimales aleatorios y traen checksum nativo; permite validación interactiva de 3 palabras en el onboarding.
+  - **Negativas / Riesgos:** Añade una segunda puerta criptográfica que debe custodiarse físicamente con el mismo rigor que la bóveda.
+  - **Mitigación:** Derivación con `Argon2id (64 MiB)` + sal por usuario, rotación automática obligatoria tras cada uso y rate-limiting estricto en `/api/v1/recovery/*`.
+
+---
+
+## ADR-010: Generador de Hoja de Emergencia 100 % Client-Side con Modo Manuscrito en Blanco y Verificación de 3 Palabras
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** Generar PDFs de recuperación en backend viola el principio Zero-Knowledge (el servidor vería la `Recovery Key` y los códigos 2FA en claro). Además, imprimir la `Recovery Key` en impresoras compartidas o conectadas a la nube puede dejar copias en la memoria spool/NVRAM de la impresora, y muchos usuarios cierran el modal de respaldo sin guardar realmente la frase.
+- **Decisión:** Mantener la generación de la **Hoja de Emergencia Física 100 % en el navegador** (`@media print` / PDF local con cero peticiones HTTP), incorporando:
+  1. Un interruptor explícito **"Imprimir Recovery Key en blanco (escribir a mano)"** que sustituye las 24 palabras por casillas numeradas vacías en la salida impresa mientras las muestra solo en pantalla.
+  2. Una **compuerta de verificación obligatoria en onboarding y recuperación** que exige introducir correctamente **3 palabras aleatorias** de la frase antes de activar la cuenta o finalizar el reset.
+- **Alternativas Descartadas:**
+  - *Generación de PDF en `apps/api` (Puppeteer / PDFKit en servidor):* Descartada de plano por romper Zero-Knowledge y crear riesgo de fugas en `/tmp` o logs.
+  - *Checkbox simple "Confirmo que la guardé":* Insuficiente frente a comportamiento humano real (*click-through fatigue*); conduce a pérdidas evitables de cuenta.
+- **Consecuencias:**
+  - **Positivas:** Cero exposición de secretos en red o impresoras si el usuario elige llenado manual; drástica reducción de registros sin respaldo verificado.
+  - **Negativas / Riesgos:** Añade ~30 segundos al flujo de registro inicial.
+  - **Mitigación:** UX clara paso a paso con indicador de progreso y validación instantánea palabra por palabra en RAM.
+
+---
+
+## ADR-011: Acceso de Emergencia por Contacto de Confianza con X25519 + Ventana de Espera Configurable (Dead Man's Switch)
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** En escenarios extremos (pérdida simultánea de dispositivos y hoja física, hospitalización o fallecimiento), una bóveda personal estricta puede dejar a la familia sin acceso a documentos legales críticos y cuentas bancarias.
+- **Decisión:** Implementar un módulo opcional de **Contacto de Confianza** basado en **X25519 + HKDF-SHA-256 + XChaCha20-Poly1305** (`@noble/curves` + `@noble/ciphers`), donde la `Vault DEK` del propietario se cifra hacia la llave pública `X25519` del contacto (con verificación fuera de banda de fingerprint SAS) y se retiene bloqueada en `trusted_emergency_grants` bajo una ventana configurable de **48 horas, 7 días o 14 días** con alertas inmediatas y veto instantáneo del propietario.
+- **Alternativas Descartadas:**
+  - *Compartir directamente la `Master Password` o la Hoja de Emergencia con un familiar:* Permite acceso silencioso sin notificación ni revocación remota si cambia la relación de confianza.
+  - *RSA-OAEP (WebCrypto):* Llaves mucho más grandes y menor ergonomía que `X25519` de 32 bytes dentro del ecosistema `@noble/*` ya auditado en `packages/crypto`.
+- **Consecuencias:**
+  - **Positivas:** El servidor nunca conoce `Vault DEK`; el contacto no puede abrir la bóveda sin disparar alerta y superar el periodo de espera sin rechazo del propietario; revocable en 1 clic.
+  - **Negativas / Riesgos:** Requiere que el contacto tenga una cuenta (par X25519) en Prisma Vault y un canal confiable de alertas operacionales (SMTP / correo real en producción) para que el propietario pueda ejercer el veto a tiempo.
+  - **Mitigación:** Verificación obligatoria de canal de notificación activo antes de activar un grant y recordatorios periódicos durante toda la ventana `WAITING`.

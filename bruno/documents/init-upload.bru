@@ -1,0 +1,31 @@
+meta {
+  name: Documents Init Multipart Upload
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/documents/init-upload
+  body: json
+  auth: bearer
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "totalCiphertextBytes": 1048616,
+    "chunkCount": 1,
+    "chunkSizeBytes": 1048576,
+    "encryptedFileKey": "BASE64_WRAPPED_FILE_KEY",
+    "fileKeyNonce": "BASE64_24_BYTE_NONCE",
+    "encryptedMetadata": "BASE64_ENCRYPTED_METADATA",
+    "metadataNonce": "BASE64_24_BYTE_METADATA_NONCE"
+  }
+}

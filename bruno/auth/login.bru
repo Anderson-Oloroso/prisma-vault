@@ -1,0 +1,26 @@
+meta {
+  name: Auth Login
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+body:json {
+  {
+    "email": "demo@prisma-vault.local",
+    "authProof": "BASE64_CLIENT_DERIVED_AUTH_PROOF",
+    "secondFactor": {
+      "method": "recovery_code",
+      "code": "ABCD-EFGH-IJKL-MNOP"
+    }
+  }
+}

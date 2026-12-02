@@ -1,0 +1,56 @@
+# --- Secretos y Variables de Entorno (NUNCA versionar) ---
+.env
+.env.*
+!.env.example
+.envrc
+
+# --- Material Criptográfico, Certificados y Llaves ---
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.agekey
+*id_ed25519*
+*id_rsa*
+secrets/
+certs/
+
+# --- Dependencias y Gestor pnpm ---
+node_modules/
+.pnpm-store/
+*.tsbuildinfo
+
+# --- Compilación y Salidas de Apps / Packages ---
+dist/
+build/
+.vite/
+apps/web/dist/
+apps/api/dist/
+packages/*/dist/
+
+# --- Datos Locales de Infraestructura y Backups ---
+postgres-data/
+redis-data/
+minio-data/
+backups/
+*.sql
+!database/ddl/*.sql
+!database/dml/*.sql
+!database/dql/*.sql
+!apps/api/prisma/migrations/
+!apps/api/prisma/migrations/**/*.sql
+*.dump
+*.age
+
+# --- Logs, Pruebas, Reportes y Temporales ---
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db

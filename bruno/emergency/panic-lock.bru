@@ -1,0 +1,25 @@
+meta {
+  name: Emergency Panic Lock
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/emergency/panic-lock
+  body: json
+  auth: bearer
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "reason": "stolen_phone"
+  }
+}

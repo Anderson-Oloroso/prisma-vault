@@ -1,0 +1,21 @@
+meta {
+  name: Recovery Init (KDF Salts)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/recovery/init
+  body: json
+  auth: none
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+body:json {
+  {
+    "email": "henrik@prisma-vault.local"
+  }
+}
