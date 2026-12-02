@@ -65,4 +65,10 @@ body {
     background: #ffffff !important;
     color: #000000 !important;
   }
+  .print-blank-hide {
+    display: none !important;
+  }
+  .print-blank-show {
+    display: grid !important;
+  }
 }

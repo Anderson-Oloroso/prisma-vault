@@ -6,7 +6,8 @@ import {
   type DecryptedVaultSecretPayload,
   type EncryptedDocumentDto,
   type EncryptedVaultItemDto,
-  type LoginRequest
+  type LoginRequest,
+  type RecoveryVerifyResponse
 } from '@prisma-vault/shared';
 import { apiClient, ensureDemoVaultSeeded, getApiMode } from '../lib/api-client';
 import { cryptoClient } from '../lib/crypto-client';
@@ -20,6 +21,9 @@ interface VaultSessionState {
   status: 'locked' | 'unlocking' | 'unlocked';
   accessToken: string | null;
   user: AuthSessionResponse['user'] | null;
+  recoveryKeyVersion: number;
+  pubkeyFingerprintSas: string | null;
+  hasX25519Keys: boolean;
   items: DecryptedVaultEntry[];
   documents: EncryptedDocumentDto[];
   idleMinutes: 5 | 15;
@@ -40,8 +44,21 @@ interface VaultSessionContextValue extends VaultSessionState {
     email: string;
     masterPassword: string;
     recoveryCodes: string[];
-  }) => Promise<{ secretKey: string }>;
+  }) => Promise<{ secretKey: string; recoveryMnemonic: string; recoveryKeyVersion: number }>;
   completeOnboardingSession: () => Promise<void>;
+  beginRecoveryByKey: (input: { email: string; recoveryMnemonic: string }) => Promise<RecoveryVerifyResponse>;
+  finalizeRecoveryRotation: (input: {
+    verifyCtx: RecoveryVerifyResponse;
+    email: string;
+    newMasterPassword: string;
+    newRecoveryCodes: string[];
+  }) => Promise<{
+    newSecretKey: string;
+    newRecoveryMnemonic: string;
+    nextRkVersion: number;
+    pendingSessionCommit: () => Promise<void>;
+  }>;
+  initializeX25519Keys: () => Promise<string>;
   lockVault: (reason?: string) => Promise<void>;
   triggerPanicLock: () => Promise<void>;
   refreshVaultItems: () => Promise<void>;
@@ -53,7 +70,9 @@ interface VaultSessionContextValue extends VaultSessionState {
   ) => Promise<void>;
   deleteVaultSecret: (itemId: string) => Promise<void>;
   uploadEncryptedFile: (file: File, onProgress: (pct: number) => void) => Promise<void>;
-  downloadDecryptedFile: (doc: EncryptedDocumentDto) => Promise<{ filename: string; mimeType: string; bytes: ArrayBuffer }>;
+  downloadDecryptedFile: (
+    doc: EncryptedDocumentDto
+  ) => Promise<{ filename: string; mimeType: string; bytes: ArrayBuffer }>;
   rotateVaultKeys: (newMasterPassword: string) => Promise<{ newSecretKey: string }>;
   touchActivity: () => void;
 }
@@ -65,6 +84,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     status: 'locked',
     accessToken: null,
     user: null,
+    recoveryKeyVersion: 0,
+    pubkeyFingerprintSas: null,
+    hasX25519Keys: false,
     items: [],
     documents: [],
     idleMinutes: 5,
@@ -80,6 +102,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
       status: 'locked',
       accessToken: null,
       user: null,
+      recoveryKeyVersion: 0,
+      pubkeyFingerprintSas: null,
+      hasX25519Keys: false,
       items: [],
       documents: [],
       idleMinutes: prev.idleMinutes,
@@ -94,7 +119,6 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     );
   }, []);
 
-  // Auto-lock countdown & pagehide zeroization
   React.useEffect(() => {
     const onPageHide = () => {
       void cryptoClient.zeroizeAndTerminate();
@@ -138,24 +162,51 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
   );
 
   const loadVaultContents = React.useCallback(
-    async (accessToken: string, user: AuthSessionResponse['user']) => {
+    async (
+      accessToken: string,
+      user: AuthSessionResponse['user'],
+      cryptoMeta?: Pick<
+        AuthSessionResponse,
+        'recoveryKeyVersion' | 'publicKeyX25519' | 'encryptedPrivateKeyX25519' | 'privateKeyNonce'
+      >
+    ) => {
       const [encItems, docs] = await Promise.all([
         apiClient.listVaultItems(accessToken),
         apiClient.listDocuments(accessToken)
       ]);
       const items = await decryptAllItems(encItems);
+
+      let sas: string | null = state.pubkeyFingerprintSas;
+      let hasX25519Keys = state.hasX25519Keys;
+      if (
+        cryptoMeta?.publicKeyX25519 &&
+        cryptoMeta.encryptedPrivateKeyX25519 &&
+        cryptoMeta.privateKeyNonce
+      ) {
+        const loaded = await cryptoClient.loadX25519PrivateKey({
+          publicKeyX25519B64: cryptoMeta.publicKeyX25519,
+          encryptedPrivateKeyX25519B64: cryptoMeta.encryptedPrivateKeyX25519,
+          privateKeyNonceB64: cryptoMeta.privateKeyNonce
+        });
+        sas = loaded.pubkeyFingerprintSas;
+        hasX25519Keys = true;
+      }
+
       setState((prev) => ({
         ...prev,
         status: 'unlocked',
         accessToken,
         user,
+        recoveryKeyVersion: cryptoMeta?.recoveryKeyVersion ?? prev.recoveryKeyVersion,
+        pubkeyFingerprintSas: sas,
+        hasX25519Keys,
         items,
         documents: docs,
         secondsRemaining: prev.idleMinutes * 60,
         lastError: null
       }));
     },
-    [decryptAllItems]
+    [decryptAllItems, state.hasX25519Keys, state.pubkeyFingerprintSas]
   );
 
   const unlockWithCredentials = React.useCallback(
@@ -220,7 +271,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         );
 
         await cryptoClient.unwrapSessionDek(session.encryptedDek, session.kekNonce);
-        await loadVaultContents(session.accessToken, session.user);
+        await loadVaultContents(session.accessToken, session.user, session);
       } catch (err) {
         await cryptoClient.zeroizeAndTerminate();
         const message = err instanceof Error ? err.message : 'Error al desbloquear la bóveda';
@@ -239,6 +290,8 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         masterPassword: input.masterPassword,
         userServerSaltB64: init.userServerSalt,
         authSaltB64: init.authSalt,
+        recoveryKdfSaltB64: init.recoveryKdfSalt,
+        recoveryAuthSaltB64: init.recoveryAuthSalt,
         kdfParams: init.kdfParams
       });
 
@@ -249,11 +302,21 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         encryptedDek: prepared.encryptedDekB64,
         kekNonce: prepared.kekNonceB64,
         kdfParams: init.kdfParams,
-        recoveryCodes: input.recoveryCodes
+        recoveryCodes: input.recoveryCodes,
+        recoveryAuthProof: prepared.recoveryAuthProofB64,
+        recoveryEncryptedDek: prepared.recoveryEncryptedDekB64,
+        recoveryKekNonce: prepared.recoveryKekNonceB64,
+        publicKeyX25519: prepared.publicKeyX25519B64,
+        encryptedPrivateKeyX25519: prepared.encryptedPrivateKeyX25519B64,
+        privateKeyNonce: prepared.privateKeyNonceB64
       });
 
       pendingSessionRef.current = session;
-      return { secretKey: prepared.secretKey };
+      return {
+        secretKey: prepared.secretKey,
+        recoveryMnemonic: prepared.recoveryMnemonic,
+        recoveryKeyVersion: session.recoveryKeyVersion || 1
+      };
     },
     []
   );
@@ -262,8 +325,88 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     const session = pendingSessionRef.current;
     if (!session) return;
     pendingSessionRef.current = null;
-    await loadVaultContents(session.accessToken, session.user);
+    await loadVaultContents(session.accessToken, session.user, session);
   }, [loadVaultContents]);
+
+  const beginRecoveryByKey = React.useCallback(
+    async (input: { email: string; recoveryMnemonic: string }) => {
+      const init = await apiClient.recoveryInit(input.email);
+      const { recoveryAuthProofB64 } = await cryptoClient.deriveRecoveryProof({
+        email: input.email,
+        recoveryMnemonic: input.recoveryMnemonic,
+        recoveryKdfSaltB64: init.recoveryKdfSalt,
+        recoveryAuthSaltB64: init.recoveryAuthSalt,
+        kdfParams: init.kdfParams
+      });
+      return apiClient.recoveryVerify({
+        email: input.email,
+        recoveryAuthProof: recoveryAuthProofB64
+      });
+    },
+    []
+  );
+
+  const finalizeRecoveryRotation = React.useCallback(
+    async (input: {
+      verifyCtx: RecoveryVerifyResponse;
+      email: string;
+      newMasterPassword: string;
+      newRecoveryCodes: string[];
+    }) => {
+      const rotated = await cryptoClient.unwrapRecoveryAndPrepareRotation({
+        email: input.email,
+        recoveryEncryptedDekB64: input.verifyCtx.recoveryEncryptedDek,
+        recoveryKekNonceB64: input.verifyCtx.recoveryKekNonce,
+        currentRkVersion: input.verifyCtx.recoveryKeyVersion,
+        newMasterPassword: input.newMasterPassword,
+        newUserServerSaltB64: input.verifyCtx.newUserServerSalt,
+        newAuthSaltB64: input.verifyCtx.newAuthSalt,
+        newRecoveryKdfSaltB64: input.verifyCtx.newRecoveryKdfSalt,
+        newRecoveryAuthSaltB64: input.verifyCtx.newRecoveryAuthSalt,
+        kdfParams: input.verifyCtx.kdfParams
+      });
+
+      const pendingSessionCommit = async () => {
+        const session = await apiClient.recoveryComplete({
+          recoveryResetToken: input.verifyCtx.recoveryResetToken,
+          email: input.email.trim(),
+          expectedRecoveryKeyVersion: input.verifyCtx.recoveryKeyVersion,
+          newAuthProof: rotated.newAuthProofB64,
+          newEncryptedDek: rotated.newEncryptedDekB64,
+          newKekNonce: rotated.newKekNonceB64,
+          newRecoveryAuthProof: rotated.newRecoveryAuthProofB64,
+          newRecoveryEncryptedDek: rotated.newRecoveryEncryptedDekB64,
+          newRecoveryKekNonce: rotated.newRecoveryKekNonceB64,
+          newRecoveryCodes: input.newRecoveryCodes
+        });
+        await loadVaultContents(session.accessToken, session.user, session);
+      };
+
+      return {
+        newSecretKey: rotated.newSecretKey,
+        newRecoveryMnemonic: rotated.newRecoveryMnemonic,
+        nextRkVersion: rotated.nextRkVersion,
+        pendingSessionCommit
+      };
+    },
+    [loadVaultContents]
+  );
+
+  const initializeX25519Keys = React.useCallback(async () => {
+    if (!state.accessToken) throw new Error('Bóveda bloqueada');
+    const generated = await cryptoClient.generateAndWrapX25519ForActiveVault();
+    const res = await apiClient.publishX25519Keys(state.accessToken, {
+      publicKeyX25519: generated.publicKeyX25519B64,
+      encryptedPrivateKeyX25519: generated.encryptedPrivateKeyX25519B64,
+      privateKeyNonce: generated.privateKeyNonceB64
+    });
+    setState((prev) => ({
+      ...prev,
+      pubkeyFingerprintSas: res.pubkeyFingerprintSha256,
+      hasX25519Keys: true
+    }));
+    return res.pubkeyFingerprintSha256;
+  }, [state.accessToken]);
 
   const triggerPanicLock = React.useCallback(async () => {
     if (state.accessToken) {
@@ -413,7 +556,7 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
     setState((prev) => ({
       ...prev,
       idleMinutes: minutes,
-      secondsRemaining: prev.status === 'unlocked' ? minutes * 60 : minutes * 60
+      secondsRemaining: minutes * 60
     }));
   }, []);
 
@@ -431,6 +574,9 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         unlockWithCredentials,
         registerAccount,
         completeOnboardingSession,
+        beginRecoveryByKey,
+        finalizeRecoveryRotation,
+        initializeX25519Keys,
         lockVault,
         triggerPanicLock,
         refreshVaultItems,

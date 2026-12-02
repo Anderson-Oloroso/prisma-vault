@@ -8,7 +8,8 @@ export function Dialog({
   title,
   description,
   children,
-  className
+  className,
+  dismissible = true
 }: {
   open: boolean;
   onClose: () => void;
@@ -16,9 +17,10 @@ export function Dialog({
   description?: string;
   children: React.ReactNode;
   className?: string;
+  dismissible?: boolean;
 }) {
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !dismissible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -26,7 +28,7 @@ export function Dialog({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, dismissible]);
 
   if (!open) return null;
 
@@ -48,14 +50,16 @@ export function Dialog({
             <h2 className="text-lg font-semibold">{title}</h2>
             {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar modal"
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-surface-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {dismissible ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar modal"
+              className="no-print rounded-md p-1.5 text-muted-foreground hover:bg-surface-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
         </div>
         {children}
       </div>

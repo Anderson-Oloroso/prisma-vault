@@ -22,7 +22,13 @@ function formatSecretKeyInput(raw: string): string {
   return groups.length > 0 ? `PV1-${groups.join('-')}` : '';
 }
 
-export function UnlockPage({ onGoRegister }: { onGoRegister: () => void }) {
+export function UnlockPage({
+  onGoRegister,
+  onGoRecover
+}: {
+  onGoRegister: () => void;
+  onGoRecover: () => void;
+}) {
   const { theme, toggleTheme } = useTheme();
   const { unlockWithCredentials, status, lastError } = useVaultSession();
 
@@ -265,15 +271,27 @@ export function UnlockPage({ onGoRegister }: { onGoRegister: () => void }) {
             </Button>
           </form>
 
-          <div className="border-t border-border pt-3 text-center text-xs text-muted-foreground">
-            ¿Primera vez en Prisma Vault?{' '}
-            <button
-              type="button"
-              onClick={onGoRegister}
-              className="font-semibold text-accent hover:underline cursor-pointer"
-            >
-              Crear bóveda Dual-Secret
-            </button>
+          <div className="space-y-2 border-t border-border pt-3 text-center text-xs text-muted-foreground">
+            <div>
+              ¿Olvidaste tu Master Password?{' '}
+              <button
+                type="button"
+                onClick={onGoRecover}
+                className="font-semibold text-accent hover:underline cursor-pointer"
+              >
+                Recuperar con Recovery Key (24 palabras)
+              </button>
+            </div>
+            <div>
+              ¿Primera vez en Prisma Vault?{' '}
+              <button
+                type="button"
+                onClick={onGoRegister}
+                className="font-semibold text-accent hover:underline cursor-pointer"
+              >
+                Crear bóveda Dual-Secret
+              </button>
+            </div>
           </div>
         </CardContent>
       </Card>

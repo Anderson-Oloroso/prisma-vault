@@ -32,6 +32,8 @@ export function generateStrongPassword(length: number = 22): string {
 export interface EmergencyKitPayload {
   email: string;
   secretKey: string;
+  recoveryMnemonic: string;
+  recoveryKeyVersion: number;
   recoveryCodes: string[];
   webauthnLabels: string[];
   createdAtIso: string;

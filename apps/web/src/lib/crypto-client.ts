@@ -1,5 +1,5 @@
 import type { VaultItemAadInput } from '@prisma-vault/crypto';
-import type { KdfParamsDto } from '@prisma-vault/shared';
+import type { EncryptedVaultItemDto, KdfParamsDto } from '@prisma-vault/shared';
 import type { WorkerRequest, WorkerResponse } from '../workers/crypto.worker';
 
 type WorkerPayload = WorkerRequest extends infer U
@@ -66,17 +66,35 @@ class CryptoWorkerClient {
     return this.call({ op: 'validateSecretKey', secretKey });
   }
 
+  pickRecoveryVerifyIndices(): Promise<{ indices: number[] }> {
+    return this.call({ op: 'pickRecoveryVerifyIndices' });
+  }
+
+  validateRecoveryMnemonic(phrase: string): Promise<{ valid: boolean }> {
+    return this.call({ op: 'validateRecoveryMnemonic', phrase });
+  }
+
   prepareRegistration(input: {
     email: string;
     masterPassword: string;
     userServerSaltB64: string;
     authSaltB64: string;
+    recoveryKdfSaltB64: string;
+    recoveryAuthSaltB64: string;
     kdfParams: KdfParamsDto;
   }): Promise<{
     secretKey: string;
     authProofB64: string;
     encryptedDekB64: string;
     kekNonceB64: string;
+    recoveryMnemonic: string;
+    recoveryAuthProofB64: string;
+    recoveryEncryptedDekB64: string;
+    recoveryKekNonceB64: string;
+    publicKeyX25519B64: string;
+    encryptedPrivateKeyX25519B64: string;
+    privateKeyNonceB64: string;
+    pubkeyFingerprintSas: string;
   }> {
     return this.call({ op: 'prepareRegistration', ...input });
   }
@@ -109,6 +127,83 @@ class CryptoWorkerClient {
     kekNonceB64: string;
   }> {
     return this.call({ op: 'rewrapDekWithNewSecrets', ...input });
+  }
+
+  deriveRecoveryProof(input: {
+    email: string;
+    recoveryMnemonic: string;
+    recoveryKdfSaltB64: string;
+    recoveryAuthSaltB64: string;
+    kdfParams: KdfParamsDto;
+  }): Promise<{ recoveryAuthProofB64: string }> {
+    return this.call({ op: 'deriveRecoveryProof', ...input });
+  }
+
+  unwrapRecoveryAndPrepareRotation(input: {
+    email: string;
+    recoveryEncryptedDekB64: string;
+    recoveryKekNonceB64: string;
+    currentRkVersion: number;
+    newMasterPassword: string;
+    newUserServerSaltB64: string;
+    newAuthSaltB64: string;
+    newRecoveryKdfSaltB64: string;
+    newRecoveryAuthSaltB64: string;
+    kdfParams: KdfParamsDto;
+  }): Promise<{
+    newSecretKey: string;
+    newRecoveryMnemonic: string;
+    nextRkVersion: number;
+    newAuthProofB64: string;
+    newEncryptedDekB64: string;
+    newKekNonceB64: string;
+    newRecoveryAuthProofB64: string;
+    newRecoveryEncryptedDekB64: string;
+    newRecoveryKekNonceB64: string;
+  }> {
+    return this.call({ op: 'unwrapRecoveryAndPrepareRotation', ...input });
+  }
+
+  generateAndWrapX25519ForActiveVault(): Promise<{
+    publicKeyX25519B64: string;
+    encryptedPrivateKeyX25519B64: string;
+    privateKeyNonceB64: string;
+    pubkeyFingerprintSas: string;
+  }> {
+    return this.call({ op: 'generateAndWrapX25519ForActiveVault' });
+  }
+
+  loadX25519PrivateKey(input: {
+    publicKeyX25519B64: string;
+    encryptedPrivateKeyX25519B64: string;
+    privateKeyNonceB64: string;
+  }): Promise<{ pubkeyFingerprintSas: string }> {
+    return this.call({ op: 'loadX25519PrivateKey', ...input });
+  }
+
+  sealDekForTrustedContact(input: {
+    contactPublicKeyB64: string;
+    ownerEmail: string;
+    contactEmail: string;
+    waitPeriodHours: number;
+  }): Promise<{
+    ephemeralPublicKeyB64: string;
+    encryptedGrantDekB64: string;
+    grantNonceB64: string;
+  }> {
+    return this.call({ op: 'sealDekForTrustedContact', ...input });
+  }
+
+  openTrustedGrantAndDecryptItems(input: {
+    ephemeralPublicKeyB64: string;
+    grantNonceB64: string;
+    encryptedGrantDekB64: string;
+    ownerEmail: string;
+    contactEmail: string;
+    waitPeriodHours: number;
+    encryptedItems: EncryptedVaultItemDto[];
+  }): Promise<{ items: Array<{ id: string; itemType: string; plaintextJson: string }> }> {
+    return this.call({ op: 'openTrustedGrantAndDecryptItems', ...input });
   }
 
   encryptVaultItem(

@@ -10,6 +10,7 @@ import { Input } from '../../components/ui/input';
 import { apiClient, getApiMode } from '../../lib/api-client';
 import { generateRecoveryCodes, type EmergencyKitPayload } from '../../lib/emergency-kit-pdf';
 import { EmergencyKitModal } from '../auth/EmergencyKitModal';
+import { TrustedContactsPanel } from './TrustedContactsPanel';
 
 export function EmergencyPage() {
   const { accessToken, user, triggerPanicLock, rotateVaultKeys } = useVaultSession();
@@ -55,6 +56,9 @@ export function EmergencyPage() {
     setRotatedKit({
       email: user.email,
       secretKey: newSecretKey,
+      recoveryMnemonic:
+        'Para rotar también tu Recovery Key BIP-39 usa el flujo Recuperar con Recovery Key desde el inicio de sesión.',
+      recoveryKeyVersion: 1,
       recoveryCodes: newCodes,
       webauthnLabels: keys.map((k) => k.deviceLabel),
       createdAtIso: new Date().toISOString(),
@@ -181,6 +185,8 @@ export function EmergencyPage() {
           </form>
         </CardContent>
       </Card>
+
+      <TrustedContactsPanel />
 
       <EmergencyKitModal
         open={Boolean(rotatedKit)}

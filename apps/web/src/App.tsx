@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell, type AppRoute } from './app/AppShell';
 import { ThemeProvider } from './app/ThemeProvider';
 import { useVaultSession, VaultSessionProvider } from './app/VaultSessionProvider';
+import { RecoverMasterPasswordPage } from './features/auth/RecoverMasterPasswordPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { UnlockPage } from './features/auth/UnlockPage';
 import { DocumentsPage } from './features/documents/DocumentsPage';
@@ -21,14 +22,22 @@ const queryClient = new QueryClient({
 
 function VaultRouter() {
   const { status } = useVaultSession();
-  const [authScreen, setAuthScreen] = React.useState<'unlock' | 'register'>('unlock');
+  const [authScreen, setAuthScreen] = React.useState<'unlock' | 'register' | 'recover'>('unlock');
   const [route, setRoute] = React.useState<AppRoute>('vault');
 
   if (status !== 'unlocked') {
     if (authScreen === 'register') {
       return <RegisterPage onBackToUnlock={() => setAuthScreen('unlock')} />;
     }
-    return <UnlockPage onGoRegister={() => setAuthScreen('register')} />;
+    if (authScreen === 'recover') {
+      return <RecoverMasterPasswordPage onBackToUnlock={() => setAuthScreen('unlock')} />;
+    }
+    return (
+      <UnlockPage
+        onGoRegister={() => setAuthScreen('register')}
+        onGoRecover={() => setAuthScreen('recover')}
+      />
+    );
   }
 
   return (
