@@ -25,20 +25,24 @@ flowchart LR
 
 ### 1.1 PostgreSQL 17 en Neon (`https://neon.tech`)
 1. Crea un proyecto gratuito (PostgreSQL 17). Copia la cadena `DATABASE_URL` (`postgresql://...?sslmode=require`).
-2. Ejecuta los scripts **SQL-First** y migraciones una sola vez contra tu base productiva en Neon (desde tu terminal local, sin guardar esa URL en Git):
+2. Ejecuta los scripts **SQL-First** y migraciones una sola vez contra tu base productiva en Neon (desde PowerShell usando el `psql` de tu contenedor Docker `prisma-vault-postgres`, sin necesidad de instalar PostgreSQL en Windows ni guardar esa URL en Git). Envuélvela siempre entre **comillas simples `'...'`** si la URL incluye `&`:
    ```powershell
-   $env:DATABASE_URL="postgresql://<usuario>:<password>@<endpoint-neon>/neondb?sslmode=require"
-   Get-Content database/ddl/01_extensions.sql | psql $env:DATABASE_URL
-   Get-Content database/ddl/02_tables.sql | psql $env:DATABASE_URL
-   Get-Content database/ddl/03_indexes.sql | psql $env:DATABASE_URL
-   Get-Content database/ddl/04_rls_policies.sql | psql $env:DATABASE_URL
-   Get-Content database/dml/01_functions_triggers.sql | psql $env:DATABASE_URL
+   $env:DATABASE_URL='postgresql://<usuario>:<password>@<endpoint-neon>/neondb?sslmode=require'
+   Get-Content `
+     database/ddl/01_extensions.sql, `
+     database/ddl/02_tables.sql, `
+     database/ddl/03_indexes.sql, `
+     database/ddl/04_rls_policies.sql, `
+     database/dml/01_functions_triggers.sql |
+     docker exec -i prisma-vault-postgres psql -v ON_ERROR_STOP=1 "$env:DATABASE_URL"
+   Get-Content database/dql/02_integrity_checks.sql |
+     docker exec -i prisma-vault-postgres psql "$env:DATABASE_URL"
    pnpm --filter @prisma-vault/api exec prisma migrate resolve --applied 20261201000000_init
    pnpm --filter @prisma-vault/api exec prisma migrate resolve --applied 20261202080000_resilient_recovery_3_layers
-   Get-Content database/dql/02_integrity_checks.sql | psql $env:DATABASE_URL
+   pnpm --filter @prisma-vault/api exec prisma migrate status
    Remove-Item Env:DATABASE_URL
    ```
-   *(Confirma que `02_integrity_checks.sql` muestra `rls_enabled = t` en las 6 tablas y el trigger `trg_audit_logs_immutable` activo).*
+   *(Alternativa sin Docker: pega y ejecuta esos 5 archivos SQL en orden dentro del **SQL Editor** de Neon Console y ejecuta luego en PowerShell únicamente los 3 comandos de `prisma migrate ...`. Confirma que `02_integrity_checks.sql` muestra `rls_enabled = t` en las 6 tablas y el trigger `trg_audit_logs_immutable` activo).*
 
 ### 1.2 Redis TLS en Upstash (`https://upstash.com`)
 1. Crea una base **Redis** en plan **Free** en la región más cercana a Render (`US-East` u `Oregon`).
