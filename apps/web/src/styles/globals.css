@@ -10,6 +10,8 @@
   --color-muted-foreground: var(--pv-muted-foreground);
   --color-accent: var(--pv-accent);
   --color-accent-foreground: var(--pv-accent-foreground);
+  --color-accent-warm: var(--pv-accent-warm);
+  --color-accent-gold: var(--pv-accent-gold);
   --color-destructive: var(--pv-destructive);
   --color-destructive-foreground: var(--pv-destructive-foreground);
   --color-success: var(--pv-success);
@@ -26,6 +28,11 @@
   --pv-muted-foreground: #5b5259;
   --pv-accent: #8f1128;
   --pv-accent-foreground: #ffffff;
+  --pv-accent-warm: #ea580c;
+  --pv-accent-gold: #eab308;
+  --pv-accent-gradient: linear-gradient(135deg, #8f1128 0%, #d9480f 62%, #d97706 100%);
+  --pv-glow-crimson: rgba(143, 17, 40, 0.06);
+  --pv-glow-amber: rgba(234, 88, 12, 0.07);
   --pv-destructive: #dc2626;
   --pv-destructive-foreground: #ffffff;
   --pv-success: #0f766e;
@@ -38,25 +45,51 @@
   --pv-foreground: #f8fafc;
   --pv-surface: #121725;
   --pv-surface-elevated: #1b2234;
-  --pv-border: #2c2734;
+  --pv-border: #2e2938;
   --pv-muted: #1b2030;
   --pv-muted-foreground: #94a3b8;
   --pv-accent: #c81d38;
   --pv-accent-foreground: #fff5f6;
+  --pv-accent-warm: #ff6b35;
+  --pv-accent-gold: #ffd166;
+  --pv-accent-gradient: linear-gradient(135deg, #a4133c 0%, #ea580c 58%, #f59e0b 100%);
+  --pv-glow-crimson: rgba(200, 29, 56, 0.14);
+  --pv-glow-amber: rgba(255, 107, 53, 0.11);
   --pv-destructive: #ef4444;
   --pv-destructive-foreground: #ffffff;
   --pv-success: #2dd4bf;
-  --pv-warning: #ff6b35;
+  --pv-warning: #ffd166;
   color-scheme: dark;
 }
 
 body {
   background-color: var(--pv-background);
+  background-image:
+    radial-gradient(640px circle at 14% 8%, var(--pv-glow-crimson), transparent 62%),
+    radial-gradient(560px circle at 88% 4%, var(--pv-glow-amber), transparent 58%);
+  background-attachment: fixed;
   color: var(--pv-foreground);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+.pv-btn-gradient {
+  background-image: var(--pv-accent-gradient);
+  box-shadow: 0 6px 20px -8px var(--pv-accent-warm);
+}
+
+.pv-btn-gradient:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 0 0 1px var(--pv-accent-gold), 0 8px 24px -6px var(--pv-accent-warm);
+}
+
+.pv-bar-gradient {
+  background-image: linear-gradient(90deg, var(--pv-accent), var(--pv-accent-warm), var(--pv-accent-gold));
+}
+
 @media print {
+  body {
+    background-image: none !important;
+  }
   .no-print {
     display: none !important;
   }

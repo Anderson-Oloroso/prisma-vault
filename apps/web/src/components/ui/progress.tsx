@@ -23,7 +23,7 @@ export function Progress({
         className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
       >
         <div
-          className="h-full bg-accent transition-all duration-200"
+          className="h-full pv-bar-gradient transition-all duration-200"
           style={{ width: `${pct}%` }}
         />
       </div>

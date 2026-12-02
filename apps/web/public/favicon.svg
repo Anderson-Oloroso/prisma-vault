@@ -1,20 +1,24 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <style>
     :root {
-      --pv-brand: #8f1128;
+      --pv-crimson: #8f1128;
+      --pv-orange: #ea580c;
+      --pv-gold: #eab308;
       --pv-core: #ffffff;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --pv-brand: #c81d38;
+        --pv-crimson: #c81d38;
+        --pv-orange: #ff6b35;
+        --pv-gold: #ffd166;
         --pv-core: #0b0f19;
       }
     }
   </style>
-  <polygon points="32,5 56,19 32,32 8,19" fill="var(--pv-brand)" fill-opacity="0.18" stroke="var(--pv-brand)" stroke-width="2.5" stroke-linejoin="round" />
-  <polygon points="8,19 32,32 32,59 8,45" fill="var(--pv-brand)" fill-opacity="0.38" stroke="var(--pv-brand)" stroke-width="2.5" stroke-linejoin="round" />
-  <polygon points="56,19 32,32 32,59 56,45" fill="var(--pv-brand)" fill-opacity="0.9" stroke="var(--pv-brand)" stroke-width="2.5" stroke-linejoin="round" />
-  <polygon points="32,20 42.4,26 42.4,38 32,44 21.6,38 21.6,26" fill="var(--pv-core)" stroke="var(--pv-brand)" stroke-width="2.4" stroke-linejoin="round" />
-  <circle cx="32" cy="30" r="2.8" fill="var(--pv-brand)" />
-  <path d="M32 32.5V37.5" stroke="var(--pv-brand)" stroke-width="2.6" stroke-linecap="round" />
+  <polygon points="32,5 56,19 32,32 8,19" fill="var(--pv-gold)" fill-opacity="0.28" stroke="var(--pv-gold)" stroke-width="2.5" stroke-linejoin="round" />
+  <polygon points="8,19 32,32 32,59 8,45" fill="var(--pv-orange)" fill-opacity="0.44" stroke="var(--pv-orange)" stroke-width="2.5" stroke-linejoin="round" />
+  <polygon points="56,19 32,32 32,59 56,45" fill="var(--pv-crimson)" fill-opacity="0.92" stroke="var(--pv-crimson)" stroke-width="2.5" stroke-linejoin="round" />
+  <polygon points="32,20 42.4,26 42.4,38 32,44 21.6,38 21.6,26" fill="var(--pv-core)" stroke="var(--pv-orange)" stroke-width="2.4" stroke-linejoin="round" />
+  <circle cx="32" cy="30" r="2.8" fill="var(--pv-orange)" />
+  <path d="M32 32.5V37.5" stroke="var(--pv-crimson)" stroke-width="2.6" stroke-linecap="round" />
 </svg>

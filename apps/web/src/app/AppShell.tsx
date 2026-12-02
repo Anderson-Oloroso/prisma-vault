@@ -49,6 +49,7 @@ export function AppShell({
     >
       {/* Top Security Bar */}
       <header className="no-print sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xs">
+        <div className="h-[2px] w-full pv-bar-gradient" aria-hidden="true" />
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <PrismaVaultLogo size={36} />
@@ -117,9 +118,9 @@ export function AppShell({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   className={cn(
-                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-warm',
                     active
-                      ? 'bg-accent text-accent-foreground shadow-xs'
+                      ? 'pv-btn-gradient text-white shadow-xs'
                       : 'text-muted-foreground hover:bg-surface hover:text-foreground'
                   )}
                 >
@@ -149,7 +150,7 @@ export function AppShell({
               onClick={() => onNavigate(item.id)}
               className={cn(
                 'flex flex-1 flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium cursor-pointer',
-                active ? 'text-accent' : 'text-muted-foreground'
+                active ? 'text-accent-warm' : 'text-muted-foreground'
               )}
             >
               <Icon className="h-4 w-4" />

@@ -4,7 +4,7 @@ import { cn } from '../../lib/utils';
 type BadgeVariant = 'default' | 'success' | 'warning' | 'destructive' | 'outline';
 
 const badgeStyles: Record<BadgeVariant, string> = {
-  default: 'bg-accent/15 text-accent border-accent/30',
+  default: 'bg-accent-warm/15 text-accent-warm border-accent-warm/35',
   success: 'bg-success/15 text-success border-success/30',
   warning: 'bg-warning/15 text-warning border-warning/30',
   destructive: 'bg-destructive/15 text-destructive border-destructive/30',
