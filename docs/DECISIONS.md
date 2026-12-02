@@ -1,0 +1,164 @@
+# Prisma Vault (`prisma-vault`) — Registro de Decisiones Arquitectónicas (ADRs)
+
+Este documento registra las 8 decisiones arquitectónicas fundamentales de **Prisma Vault (`prisma-vault`)**. Cualquier cambio sobre estas decisiones requiere un nuevo ADR de reemplazo aprobado explícitamente antes de modificar código o infraestructura.
+
+---
+
+## ADR-001: Cifrado Zero-Knowledge en Cliente vs. Cifrado en Servidor (SSE / KMS)
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** Prisma Vault almacenará credenciales críticas, semillas TOTP, llaves privadas SSH/cripto y documentos legales personales (hasta 50 MB). El sistema se despliega en infraestructura self-hosted (Docker/Dokploy) respaldada por almacenamiento de objetos (MinIO/Cloudflare R2) y PostgreSQL 17. Si el servidor VPS, los backups o el bucket fueran comprometidos o requeridos por terceros, el operador técnico no debe tener capacidad matemática para descifrar el contenido.
+- **Decisión:** Implementar **arquitectura Zero-Knowledge estricta en el cliente**. Toda derivación de llaves (`Argon2id` + `HKDF-SHA-256`) y todo cifrado/descifrado (`XChaCha20-Poly1305`) ocurre exclusivamente dentro de un **Web Worker aislado** en el navegador usando `packages/crypto`. El servidor solo recibe una `AuthKey` derivada (que además re-hashea con `@node-rs/argon2`) y almacena blobs opacos (*ciphertexts* + *nonces* + metadatos mínimos de integridad).
+- **Alternativas Descartadas:**
+  - *Cifrado en Servidor con KMS (AWS KMS / Vault Transit / SSE-S3):*
+    - **Pros:** Permite búsqueda *full-text* en servidor, recuperación de contraseña por correo y menor carga computacional en dispositivos móviles modestos.
+    - **Contras:** Rompe el principio Zero-Knowledge; cualquier atacante con acceso al runtime del servidor o credenciales KMS descifra todas las bóvedas. Inaceptable para el modelo de amenaza del producto.
+  - *Cifrado Híbrido (metadatos en claro en DB, secretos cifrados):*
+    - **Pros:** Facilita filtrado y ordenamiento SQL sin descargar toda la bóveda.
+    - **Contras:** Filtra títulos, dominios bancarios, nombres de documentos legales y etiquetas sensibles en caso de brecha SQL o fuga de logs/backups.
+- **Consecuencias:**
+  - **Positivas:** Garantía matemática de confidencialidad incluso ante compromiso total de VPS, PostgreSQL, Redis o R2; aislamiento reforzado prohibiendo `packages/crypto` en `apps/api` mediante ESLint.
+  - **Negativas / Riesgos:** No existe "recuperar contraseña" tradicional; si el usuario pierde tanto su `Master Password` como su `Secret Key` sin copias impresas, los datos son irrecuperables. La búsqueda de ítems ocurre exclusivamente en memoria cliente tras desbloquear.
+  - **Mitigación:** Emisión obligatoria del **Emergency Kit PDF** (`emergency-kit-pdf.ts`) durante el registro y pruebas E2E explícitas de recuperación desde navegador limpio.
+
+---
+
+## ADR-002: Primitivas Criptográficas (Argon2id + HKDF-SHA-256 + XChaCha20-Poly1305 + KEK/DEK) vs. PBKDF2 / AES-256-GCM / libsodium
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** El motor criptográfico correrá en navegadores web modernos (incluyendo sesiones limpias/incógnito y dispositivos móviles) sobre `WebAssembly` y JS moderno. Se requiere resistencia a ataques de fuerza bruta por GPU/ASIC, inmunidad práctica a colisión de nonces aleatorios y separación limpia entre autenticación y cifrado, con verificación determinista mediante *Known Answer Tests* (KATs).
+- **Decisión:** Adoptar el conjunto moderno auditado:
+  1. **KDF:** `Argon2id` vía `hash-wasm` en Web Worker (`64 MiB`, `t=3`, `p=1`, `32 bytes`), con sal `SHA-256(normalized_email || user_server_salt || SK)`. En servidor, re-hash de `AuthKey` y `recovery_codes` vía `@node-rs/argon2`.
+  2. **Expansión de Llaves:** `HKDF-SHA-256` (`@noble/hashes`) para separar `AuthKey` y `VaultWrapKey (KEK)`.
+  3. **Jerarquía KEK/DEK:** `VaultWrapKey (KEK)` envuelve una `Vault DEK` (256 bits), y cada documento usa una `FileKey` aleatoria de 256 bits envuelta por `Vault DEK`.
+  4. **AEAD:** `XChaCha20-Poly1305` (`@noble/ciphers`) con nonces de 192 bits y `AAD` estricto por registro o chunk.
+- **Alternativas Descartadas:**
+  - *PBKDF2-HMAC-SHA256 + AES-256-GCM (WebCrypto API nativo):*
+    - **Pros:** Cero dependencias externas, aceleración AES-NI nativa.
+    - **Contras:** `PBKDF2` no es *memory-hard* (vulnerable a GPU/ASIC masivos). `AES-GCM` usa nonces de 96 bits con límite seguro de ~2^32 mensajes aleatorios y riesgo catastrófico de reutilización de nonce en sesiones distribuidas sin contador global.
+  - *libsodium-wrappers (WASM monolítico):*
+    - **Pros:** Primitivas excelentes y probadas.
+    - **Contras:** Bundle WASM más pesado, problemas históricos de inicialización en ciertos bundlers Vite/ESM/Workers y menor modularidad tree-shakeable frente a `@noble/hashes` + `@noble/ciphers` + `hash-wasm`.
+- **Consecuencias:**
+  - **Positivas:** Nonces aleatorios de 192 bits seguros sin estado compartido; rotación futura de `Master Password` sin re-cifrar archivos de 50 MB (solo se re-envuelve la `Vault DEK`); código auditable en TypeScript puro + WASM enfocado exclusivamente en Argon2id.
+  - **Negativas / Riesgos:** Consumo puntual de 64 MiB RAM durante 400–900 ms al derivar la llave en dispositivos de gama baja; ausencia de aceleración hardware AES-NI (compensada por velocidad constante de ChaCha20 en CPUs ARM/x64 sin riesgo de *cache-timing*).
+  - **Mitigación:** Ejecución obligatoria en `crypto.worker.ts` para no congelar el hilo UI y benchmarks de KDF en Fase 3.
+
+---
+
+## ADR-003: Modelo Dual-Secret (`Master Password + Secret Key`) vs. Solo Contraseña Maestra
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** Si un atacante obtiene el dump de la base de datos (`encrypted_vault_dek` + `user_server_salt` + `auth_key_hash`), podría intentar ataques de diccionario offline contra contraseñas maestras débiles o reutilizadas. Adicionalmente, en un modelo web accesible desde cualquier navegador limpio, la defensa no puede depender solo de la entropía humana.
+- **Decisión:** Exigir un esquema **Dual-Secret**: `Master Password` (>= 16 caracteres) combinada criptográficamente en la sal del KDF con una `Secret Key` de 128 bits generada localmente en formato Base32 Crockford legible (`PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX` con checksum). La `Secret Key` nunca se almacena en el servidor y se entrega al usuario en el **Emergency Kit PDF**.
+- **Alternativas Descartadas:**
+  - *Solo Contraseña Maestra (modelo Bitwarden/KeePass básico):*
+    - **Pros:** Menor fricción inicial al iniciar sesión en un equipo nuevo.
+    - **Contras:** Ante fuga del blob cifrado en servidor, la seguridad total queda reducida a la entropía memorizable por el humano, susceptible a cracking offline distribuido.
+  - *Archivo Keyfile binario obligatorio en disco:*
+    - **Pros:** Alta entropía.
+    - **Contras:** Imposible de teclear manualmente desde un papel impreso en un navegador limpio tras perder la laptop y el teléfono.
+- **Consecuencias:**
+  - **Positivas:** Eleva la entropía efectiva de ataque offline en +128 bits adicionales; el formato Base32 Crockford evita ambigüedades visuales (`0/O`, `1/I/L`) al transcribir desde papel en emergencias.
+  - **Negativas / Riesgos:** Mayor fricción en un dispositivo nuevo sin caché (requiere teclear 24–26 caracteres alfanuméricos de la Hoja de Emergencia).
+  - **Mitigación:** Diseño UX limpio con auto-formato en bloques de 6 caracteres, validación inmediata de dígito verificador en cliente antes de ejecutar Argon2id y guía clara de resguardo físico offline.
+
+---
+
+## ADR-004: Autenticación 2FA sin SMS (WebAuthn/FIDO2 + Códigos de Recuperación Offline) vs. SMS / Email OTP
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** El requisito central de Prisma Vault es resistir el **robo o pérdida del teléfono** y evitar depender de un único dispositivo o de redes telefónicas vulnerables. En escenarios reales de robo físico o *SIM swapping*, el SMS 2FA y el correo electrónico en sesión abierta en el teléfono robado se convierten en el vector principal de secuestro de cuenta.
+- **Decisión:** Prohibir categóricamente el 2FA por SMS y Email OTP. Implementar **WebAuthn/FIDO2** (`@simplewebauthn/server` + `@simplewebauthn/browser`) fomentando el registro de **>= 2 llaves de seguridad** (ej. YubiKey/llave USB-C principal + llave física de respaldo en casa), complementado con **10 códigos de recuperación offline de un solo uso** (almacenados en `recovery_codes` como hashes Argon2id) y soporte **TOTP RFC 6238** opcional (`otpauth`).
+- **Alternativas Descartadas:**
+  - *SMS OTP:*
+    - **Pros:** Familiaridad para usuarios finales.
+    - **Contras:** Vulnerable a *SIM swapping*, ataques SS7, clonación de eSIM y acceso directo en pantalla bloqueada tras robo físico del teléfono. Además genera dependencia de pasarelas de pago externas (Twilio).
+  - *Email Magic Links / Email OTP:*
+    - **Pros:** Sin hardware adicional.
+    - **Contras:** Si el correo principal está logueado en el teléfono o laptop robada, el atacante supera el segundo factor de inmediato; además crea dependencia circular si las credenciales del correo están dentro de la bóveda.
+- **Consecuencias:**
+  - **Positivas:** Resistencia real contra phishing (vinculación de origen FIDO2), inmunidad a *SIM swapping* y recuperación garantizada sin teléfono mediante llaves físicas de respaldo o código impreso en el Emergency Kit.
+  - **Negativas / Riesgos:** Requiere educar al usuario para mantener su Emergency Kit físico en un lugar seguro y registrar al menos dos llaves o métodos de respaldo.
+  - **Mitigación:** Flujo guiado en onboarding y avisos persistentes en `settings/` si el usuario solo tiene 1 credencial WebAuthn activa.
+
+---
+
+## ADR-005: Monorepo pnpm con `packages/crypto` Aislado por ESLint vs. Repositorios Separados
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** La metodología `Anderson-Oloroso` contempla repositorios hermanos cuando la escala o equipos independientes lo exigen, o un diseño modular estricto cuando el acoplamiento de contrato debe verificarse atómicamente. En Prisma Vault, los contratos *ciphertext-only* (`packages/shared`), el backend Express (`apps/api`), el frontend React (`apps/web`), los scripts SQL (`database/`) y los tests E2E (`e2e/`) evolucionan de forma sincronizada en cada feature.
+- **Decisión:** Utilizar un **Monorepo gestionado con pnpm 10 workspaces** (`apps/web`, `apps/api`, `packages/crypto`, `packages/shared`) manteniendo el aislamiento lógico mediante reglas estrictas de ESLint (`no-restricted-imports` prohibiendo `@prisma-vault/crypto` dentro de `apps/api`) y *boundaries* verificados en CI.
+- **Alternativas Descartadas:**
+  - *Repositorios hermanos separados (`prisma-vault-frontend`, `prisma-vault-backend`, `prisma-vault-crypto`):*
+    - **Pros:** Despliegues y permisos Git totalmente independientes por equipo.
+    - **Contras:** Desincronización frecuente de esquemas Zod entre frontend/backend, sobrecarga de publicación privada de paquetes npm para `shared` y dificultad para correr E2E de Playwright + Bruno en un solo pipeline atómico por PR.
+- **Consecuencias:**
+  - **Positivas:** Contratos Zod compartidos sin latencia de publicación, validación unificada en CI (KATs + unit + API + Playwright + `gitleaks`) y compilación independiente en Dockerfiles separados para `apps/web` y `apps/api`.
+  - **Negativas / Riesgos:** Posibilidad accidental de mezclar dependencias de servidor en cliente o primitivas cliente en servidor si no se vigila el grafo de imports.
+  - **Mitigación:** Reglas ESLint bloqueantes en `.github/workflows/ci.yml` y revisión de `tsconfig.json` por paquete.
+
+---
+
+## ADR-006: PostgreSQL 17 + Prisma ORM + SQL-First (`ddl/dml/dql`) + Redis 7 + R2/MinIO vs. MongoDB / SQLite / Blobs en DB
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** Prisma Vault maneja datos relacionales críticos (sesiones con familias de tokens, credenciales WebAuthn, códigos de recuperación de un solo uso, auditoría inmutable, concurrencia optimista en ítems cifrados) junto con documentos binarios cifrados de hasta **50 MB** por archivo.
+- **Decisión:** Combinar **PostgreSQL 17** con enfoque **SQL-First** (`database/{ddl,dml,dql}`) y **Prisma ORM** para consultas tipadas, **Redis 7** para estado efímero (rate-limiting, challenges WebAuthn, token family revocation), y almacenamiento de objetos compatible S3 (**MinIO** en local, **Cloudflare R2** en producción) para chunks binarios cifrados.
+- **Alternativas Descartadas:**
+  - *Almacenar documentos de 50 MB como `BYTEA` o Large Objects dentro de PostgreSQL:*
+    - **Pros:** Backups en un único artefacto (`pg_dump`).
+    - **Contras:** Infla el tamaño de la base de datos, degrada el WAL/autovacuum, fuerza a proxyficar 50 MB a través de Node.js consumiendo RAM y bloqueando *event loop/sockets* en lugar de streaming directo con URLs prefirmadas.
+  - *SQLite / LibSQL o MongoDB:*
+    - **Pros:** Setup mínimo inicial (SQLite) o flexibilidad de esquema (MongoDB).
+    - **Contras:** SQLite carece de RLS nativo robusto y concurrencia multi-contenedor en producción distribuida; MongoDB carece de triggers SQL declarativos y RLS por fila tan maduros como PostgreSQL 17 para auditoría inmutable.
+- **Consecuencias:**
+  - **Positivas:** Aislamiento por Row-Level Security (RLS), triggers de inmutabilidad en `audit_logs`, descargas y subidas paralelas de chunks de 1 MiB directo contra R2/MinIO sin saturar el API Node.js, y paridad fiel entre entorno local Docker y producción.
+  - **Negativas / Riesgos:** Dos superficies de respaldo a coordinar (PostgreSQL + objetos R2) y necesidad de mantener sincronizados `database/ddl/` con `prisma/schema.prisma`.
+  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site.
+
+---
+
+## ADR-007: Despliegue Self-Hosted Docker + Dokploy + Traefik + Cloudflare vs. Serverless / PaaS Gestionado
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** El autor mantiene infraestructura propia con **Dokploy** y contenedores Docker, y el producto debe ser reproducible de extremo a extremo con `docker compose up -d` en desarrollo local y en VPS de producción sin *vendor lock-in* ni límites de timeout en cargas o streaming.
+- **Decisión:** Empaquetar `apps/web` y `apps/api` como imágenes Docker multi-stage independientes orquestadas con **Dokploy + Traefik** (TLS automático Let's Encrypt / Cloudflare Origin Certs) detrás de **Cloudflare** (DNS, mitigación DDoS/WAF, y R2 para objetos cifrados).
+- **Alternativas Descartadas:**
+  - *Serverless Functions (Vercel Functions / Netlify Functions / AWS Lambda):*
+    - **Pros:** Cero administración de servidor VPS.
+    - **Contras:** Cold starts notables al inicializar `@node-rs/argon2`, ausencia de conexiones TCP persistentes óptimas sin poolers externos para PostgreSQL/Redis, límites de payload y complejidad para replicar exactamente el mismo entorno en local con Docker Compose.
+  - *PaaS acoplado propietario (ej. Firebase / Supabase Auth):*
+    - **Pros:** Acelera prototipos iniciales.
+    - **Contras:** Acopla la capa de autenticación a esquemas externos incompatibles con nuestro flujo Dual-Secret + `AuthKey` + WebAuthn personalizado y rompe el control total Zero-Knowledge sobre los flujos de sesión.
+- **Consecuencias:**
+  - **Positivas:** Control total de red, headers, Redis local sin latencia WAN, paridad dev/prod con `docker-compose.yml` y costos predecibles con egress gratuito en Cloudflare R2.
+  - **Negativas / Riesgos:** Responsabilidad operativa sobre parches de sistema operativo, renovación de certificados y verificación periódica de restauración de backups.
+  - **Mitigación:** `docker-compose.prod.yml` endurecido (`no-new-privileges`, `read_only` donde aplique), healthchecks integrados y pruebas mensuales de restore desde archivos `.age`.
+
+---
+
+## ADR-008: GitFlow Superatómico (`main`, `develop`, `docs/*`, `feature/*`, `release/*`, `hotfix/*`) + Conventional Commits vs. Push Directo a `main`
+
+- **Estado:** Aceptada
+- **Fecha:** 2026-12-02
+- **Contexto:** Un proyecto criptográfico Zero-Knowledge no tolera commits mezclados que alteren simultáneamente primitivas KDF, migraciones SQL y estilos UI sin trazabilidad ni revisión. Además, se requiere mantener la rama `main` siempre desplegable y protegida por gates automáticos en GitHub Actions.
+- **Decisión:** Adoptar **GitFlow Superatómico** con **Conventional Commits**:
+  - Ramas permanentes: `main` (producción etiquetada SemVer) y `develop` (integración continua).
+  - Ramas efímeras atómicas por unidad lógica: `docs/*`, `feature/*`, `fix/*`, `chore/*`, `release/*`, `hotfix/*`.
+  - Commits pequeños, cohesivos y verificables (`feat(crypto): ...`, `fix(api): ...`, `docs(adr): ...`) con PRs obligatorios hacia `develop` y `main` respaldados por `ci.yml`.
+- **Alternativas Descartadas:**
+  - *Trunk-Based con push directo a `main`:*
+    - **Pros:** Velocidad bruta en prototipos unipersonales descartables.
+    - **Contras:** Alto riesgo de romper producción, imposibilidad de aislar cambios críticos de `packages/crypto` de cambios cosméticos y ausencia de historial limpio para auditoría de seguridad.
+- **Consecuencias:**
+  - **Positivas:** Trazabilidad exacta de cada cambio criptográfico o de esquema SQL, reversión quirúrgica ante regresiones y validación CI obligatoria (KATs, E2E, `gitleaks`, `pnpm audit`) antes de fusionar a `main`.
+  - **Negativas / Riesgos:** Ligera sobrecarga administrativa al abrir ramas por cada bloque de trabajo.
+  - **Mitigación:** Plantilla de ramas y checklist por fase en `docs/TASK.md` para avanzar de forma fluida y ordenada.
