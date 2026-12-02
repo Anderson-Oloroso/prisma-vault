@@ -16,7 +16,12 @@ export function createLogger(level: string = process.env.LOG_LEVEL ?? 'info'): p
         '*.refreshToken',
         '*.accessToken',
         '*.secret',
-        '*.totpSecret'
+        '*.totpSecret',
+        '*.recoveryAuthProof',
+        '*.newRecoveryAuthProof',
+        '*.recoveryKey',
+        '*.encryptedGrantDek',
+        '*.privateKey'
       ],
       censor: '[REDACTED]'
     }

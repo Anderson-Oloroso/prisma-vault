@@ -24,7 +24,7 @@ import {
   verifyAndSaveWebauthnRegistration
 } from '../services/webauthn.service.js';
 
-function setRefreshCookie(res: Response, refreshToken: string): void {
+export function setRefreshCookie(res: Response, refreshToken: string): void {
   const env = getEnv();
   const cookieName = env.COOKIE_SECURE ? `__Secure-${REFRESH_COOKIE_NAME}` : REFRESH_COOKIE_NAME;
   res.cookie(cookieName, refreshToken, {
@@ -53,7 +53,7 @@ function getPresentedRefreshCookie(req: Request): string | undefined {
   return cookies[`__Secure-${REFRESH_COOKIE_NAME}`] ?? cookies[REFRESH_COOKIE_NAME];
 }
 
-function getRequestContext(req: Request) {
+export function getRequestContext(req: Request) {
   return {
     ipAddress: req.ip ?? null,
     userAgent: req.get('user-agent') ?? 'unknown'

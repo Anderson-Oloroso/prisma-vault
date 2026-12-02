@@ -56,3 +56,21 @@ export function createAuthRateLimiter(): RateLimitRequestHandler {
     }
   });
 }
+
+export function createRecoveryRateLimiter(): RateLimitRequestHandler {
+  const env = getEnv();
+  return rateLimit({
+    windowMs: env.RATE_LIMIT_AUTH_WINDOW_MS,
+    limit: env.NODE_ENV === 'production' ? 3 : 15,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    store: createStoreIfAvailable('pv:rl:recovery:'),
+    message: {
+      type: 'https://prisma-vault.local/errors/rate_limited',
+      title: ERROR_CODES.RATE_LIMITED,
+      status: 429,
+      detail: 'Too many recovery attempts, please retry later',
+      code: ERROR_CODES.RATE_LIMITED
+    }
+  });
+}

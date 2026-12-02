@@ -109,4 +109,23 @@ describe('Prisma Vault API — Contract & Security Boundary Tests', () => {
     expect(res.status).toBe(422);
     expect((res.body as { code: string }).code).toBe('VALIDATION_ERROR');
   });
+
+  it('enforces auth and Zod validation on recovery and trusted emergency-access routes', async () => {
+    const app = createApp();
+
+    const badRecoveryInit = await request(app)
+      .post('/api/v1/recovery/init')
+      .set('Origin', 'http://localhost:5173')
+      .send({ email: 'bad-email', unknown: true });
+    expect(badRecoveryInit.status).toBe(422);
+    expect((badRecoveryInit.body as { code: string }).code).toBe('VALIDATION_ERROR');
+
+    const unauthGrants = await request(app).get('/api/v1/emergency-access/grants');
+    expect(unauthGrants.status).toBe(401);
+
+    const unauthClaim = await request(app).get(
+      '/api/v1/emergency-access/grants/11111111-1111-4111-8111-111111111111/claim'
+    );
+    expect(unauthClaim.status).toBe(401);
+  });
 });
