@@ -8,6 +8,7 @@ services:
     healthCheckPath: /api/v1/health/live
     buildFilter:
       paths:
+        - .dockerignore
         - apps/api/**
         - packages/shared/**
         - package.json
