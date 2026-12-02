@@ -370,3 +370,156 @@ erDiagram
 | `aead.ts` | XChaCha20-Poly1305 (`@noble/ciphers`) | `AAD = user_id \|\| vault_id \|\| item_id \|\| item_version \|\| schema_version` | Cifrado autenticado de `vault_items` |
 | `chunks.ts` | XChaCha20-Poly1305 por bloque | Chunks de `1 MiB`, `AAD = file_id \|\| chunk_index \|\| is_final_chunk` | Streaming cifrado de documentos hasta 50 MB |
 | `zeroize.ts` | Limpieza explícita en RAM | `Uint8Array.fill(0)` + invalidación de referencias | Minimización de ventana de exposición en memoria JS |
+
+
+---
+
+## 7. Módulo de Recuperación Resiliente Zero-Knowledge (3 Capas)
+
+Para eliminar el punto único de fallo humano (olvido de `Master Password`, olvido de correo/URL oficial o pérdida física del dispositivo 2FA) manteniendo intacta la garantía Zero-Knowledge, Prisma Vault extiende la envoltura de `Vault DEK` a una arquitectura de **Key Wrapping Multi-Puerta** en 3 capas independientes.
+
+### 7.1 Arquitectura de Key Wrapping Independiente (`Vault DEK` en O(1))
+
+```mermaid
+flowchart TD
+    DEK["Vault DEK (256-bit CSPRNG, nunca cambia al recuperar)"]
+
+    subgraph P1["Puerta 1: Acceso Diario (Dual-Secret)"]
+        MP["Master Password + Secret Key"] --> KDF1["Argon2id (64 MiB, t=3, p=1) + HKDF"]
+        KDF1 --> KEK1["VaultWrapKey (KEK)"]
+        KDF1 --> AP1["AuthProof -> auth_verifier_hash"]
+    end
+
+    subgraph P2["Puerta 2: Recuperacion Autonoma (Capa 1)"]
+        RK["Recovery Key (BIP-39 24 palabras / 256-bit)"] --> KDF2["Argon2id (64 MiB, t=3, p=1) + HKDF"]
+        KDF2 --> KEK2["RK_KEK (prisma-vault:v1:recovery-wrap-key)"]
+        KDF2 --> AP2["RecoveryAuthProof -> recovery_verifier_hash"]
+    end
+
+    subgraph P3["Puerta 3: Contacto de Confianza Opcional (Capa 3)"]
+        ECDH["X25519(EphemeralPriv, ContactPubKey) + HKDF"] --> KEK3["GrantWrapKey (Bloqueada por timer 48h/7d/14d)"]
+    end
+
+    KEK1 -->|"XChaCha20-Poly1305 (AAD: primary)"| W1["users.encrypted_dek"]
+    KEK2 -->|"XChaCha20-Poly1305 (AAD: rk||rk_version)"| W2["users.recovery_encrypted_dek"]
+    KEK3 -->|"XChaCha20-Poly1305 (AAD: grant_id||owner||contact)"| W3["trusted_emergency_grants.encrypted_grant_dek"]
+
+    DEK -.->|"Envuelta por las 3 puertas sin re-cifrar datos"| W1
+    DEK -.-> W2
+    DEK -.-> W3
+
+    DEK -->|"Cifra todos los datos"| DATA["vault_items + FileKeys de encrypted_documents (<= 50 MiB)"]
+```
+
+### 7.2 Flujo de Recuperación por Olvido de Master Password con Rotación Automática
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Propietario (Navegador Limpio)
+    participant Web as React UI (apps/web)
+    participant Worker as Web Worker (crypto.worker.ts)
+    participant API as Express API (apps/api)
+    participant Redis as Redis 7
+    participant DB as PostgreSQL 17
+
+    User->>Web: Selecciona "Olvide mi Master Password" e ingresa Email + Recovery Key (24 palabras)
+    Web->>API: POST /api/v1/recovery/init (email)
+    API->>DB: Consulta recovery_kdf_salt, recovery_auth_salt, kdf_params y rk_version
+    API-->>Web: Parametros KDF de recuperacion + challenge efimero
+    Web->>Worker: Deriva RK_Master (Argon2id) -> RecoveryAuthKey -> RecoveryAuthProof + RK_KEK
+    Web->>API: POST /api/v1/recovery/verify (email, RecoveryAuthProof)
+    API->>DB: Verifica RecoveryAuthProof (@node-rs/argon2 vs recovery_verifier_hash)
+    API->>Redis: Emite recovery_reset_token de un solo uso (TTL 300s)
+    API-->>Web: recovery_reset_token + recovery_encrypted_dek + rk_nonce + rk_version
+    Web->>Worker: Desenvuelve Vault DEK en RAM con RK_KEK y zeroize(RK_KEK, RK_Master)
+    User->>Web: Define nueva Master Password (>= 16 chars)
+    Web->>Worker: Genera nueva SK + nueva Recovery Key (24 palabras, rk_version+1)
+    Worker->>Worker: Re-envuelve la MISMA Vault DEK con KEK_new y RK_KEK_new (O(1))
+    Worker-->>Web: Muestra nueva Hoja de Emergencia (opcion campos en blanco a mano)
+    User->>Web: Completa desafio obligatorio de 3 palabras aleatorias de la nueva Recovery Key
+    Web->>API: POST /api/v1/recovery/complete (recovery_reset_token, nuevos verifiers + 2 DEKs envueltas)
+    API->>DB: Transaccion atomica: reemplaza hashes/envelopes, rk_version++, revoca sesiones, sella audit_log
+    API->>Redis: Elimina recovery_reset_token y revoca todas las familias de Refresh Token
+    API-->>Web: 200 OK Recuperacion completada (Recovery Key previa invalidada permanentemente)
+```
+
+### 7.3 Flujo de Acceso de Emergencia por Contacto de Confianza (Dead Man's Switch)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Owner as Propietario
+    actor Contact as Contacto de Confianza
+    participant Worker as Web Worker (Cliente)
+    participant API as Express API (apps/api)
+    participant Mail as Notificaciones (SMTP/Alertas)
+    participant DB as PostgreSQL 17
+
+    Note over Owner,DB: Fase A — Configuracion (Propietario autenticado)
+    Owner->>API: Invita contacto con ventana (48h | 7d | 14d) y verifica fingerprint SAS de ContactPubKey
+    Owner->>Worker: Cifra Vault DEK con X25519(EphemeralPriv, ContactPubKey) + HKDF + XChaCha20-Poly1305
+    Owner->>API: POST /api/v1/emergency-access/grants (encrypted_grant_dek, ephemeral_pub, wait_hours)
+    API->>DB: Guarda grant en estado ACTIVE (sobre bloqueado, nunca descargable aun)
+
+    Note over Contact,DB: Fase B — Solicitud de Emergencia
+    Contact->>API: POST /api/v1/emergency-access/grants/:id/request
+    API->>DB: Cambia estado a WAITING, fija unlock_at = NOW() + wait_hours + audit_log CRITICAL
+    API->>Mail: Alerta inmediata al Propietario + recordatorios cada 24h
+
+    alt Propietario rechaza antes de unlock_at
+        Owner->>API: POST /api/v1/emergency-access/grants/:id/reject
+        API->>DB: Cambia estado a REJECTED y purga encrypted_grant_dek (cancelacion instantanea)
+    else Vence unlock_at sin respuesta del Propietario
+        Contact->>API: GET /api/v1/emergency-access/grants/:id/claim (cuando NOW() >= unlock_at)
+        API->>DB: Valida reloj autoritativo PG, marca APPROVED_TIMEOUT + audit_log CRITICAL
+        API-->>Contact: Entrega encrypted_grant_dek + ephemeral_pub + ciphertexts de boveda
+        Contact->>Worker: Descifra su X25519 PrivKey local -> deriva GrantWrapKey -> abre Vault DEK en RAM
+    end
+```
+
+### 7.4 Extensión del Modelo de Datos (PostgreSQL 17 + RLS)
+
+Se añaden las siguientes columnas a `users` y una nueva tabla protegida con Row-Level Security:
+
+```mermaid
+erDiagram
+    users ||--o{ trusted_emergency_grants : "designa (owner_user_id)"
+    users ||--o{ trusted_emergency_grants : "recibe (contact_user_id)"
+
+    users {
+        bytea recovery_kdf_salt "256-bit salt para Recovery Key"
+        bytea recovery_auth_salt "256-bit salt para RecoveryAuthProof"
+        text recovery_verifier_hash "Argon2id servidor sobre RecoveryAuthProof"
+        bytea recovery_encrypted_dek "Vault DEK envuelta con RK_KEK"
+        bytea recovery_kek_nonce "Nonce 192-bit XChaCha20-Poly1305"
+        integer recovery_key_version "Incrementa atomicamente en cada rotacion"
+        bytea public_key_x25519 "Llave publica 32 bytes para Contacto de Confianza"
+        bytea encrypted_private_key_x25519 "Llave privada X25519 cifrada con Vault DEK"
+        bytea private_key_nonce "Nonce 192-bit de llave privada X25519"
+    }
+
+    trusted_emergency_grants {
+        uuid id PK
+        uuid owner_user_id FK
+        uuid contact_user_id FK
+        text contact_email_snapshot
+        text pubkey_fingerprint_sha256 "Verificado fuera de banda (SAS)"
+        bytea encrypted_grant_dek "Vault DEK envuelta con X25519+HKDF"
+        bytea ephemeral_public_key "32 bytes X25519 efimera"
+        bytea grant_nonce "Nonce 192-bit XChaCha20-Poly1305"
+        smallint wait_period_hours "48 | 168 | 336"
+        text status "ACTIVE | WAITING | REJECTED | APPROVED_TIMEOUT | REVOKED"
+        timestamptz requested_at
+        timestamptz unlock_at
+        timestamptz resolved_at
+        timestamptz created_at
+    }
+```
+
+### 7.5 Nuevas Primitivas en `packages/crypto`
+
+| Módulo | Algoritmo / Estándar | Parámetros Exactos | Propósito |
+| :--- | :--- | :--- | :--- |
+| `recovery-key.ts` | BIP-39 (`@scure/bip39`, wordlist inglés estándar) + Argon2id + HKDF-SHA-256 | 256 bits entropía (24 palabras, 8-bit checksum integrado); `m=65536, t=3, p=1`; info strings `prisma-vault:v1:recovery-auth-key` y `prisma-vault:v1:recovery-wrap-key` | Generación, validación de checksum, verificación de 3 palabras aleatorias y *Key Wrapping* independiente de `Vault DEK` |
+| `asymmetric-grant.ts` | X25519 (`@noble/curves/ed25519`) + HKDF-SHA-256 + XChaCha20-Poly1305 | Par X25519 efímero por grant; `AAD = prisma-vault:v1:trusted-grant\|\|owner_email\|\|contact_email\|\|wait_period_hours`; fingerprint SAS SHA-256 de 8 bloques hex | Envoltura asimétrica Zero-Knowledge de `Vault DEK` para Acceso de Emergencia por Contacto de Confianza |

@@ -348,3 +348,33 @@ Elegir una de las dos rutas independientes del teléfono perdido:
 #### Fase 5 — Auditoría y Cierre Seguro
 1. Revisar **Configuración -> Registro de Auditoría (`audit_logs`)** para verificar si existieron accesos, intentos 2FA fallidos o descargas de `encrypted_documents` posteriores al momento del robo.
 2. Activar **Panic Lock** en Prisma Vault (ejecuta `Uint8Array.fill(0)` sobre `MK`, `VaultWrapKey`, `DEK`, `FileKey` y limpia el JWT en memoria JS), cerrar la sesión en el servidor y cerrar por completo la ventana privada del navegador limpio.
+
+
+---
+
+## 6. Modelo de Amenazas y Reglas del Módulo de Recuperación en 3 Capas
+
+### 6.1 Cobertura Explícita de los 3 Fallos Humanos
+
+| Fallo Humano | Capa que lo Resuelve | Garantía Zero-Knowledge |
+| :--- | :--- | :--- |
+| **Olvido de Master Password** | **Capa 1 (`Recovery Key` + Key Wrapping)** | La `Recovery Key` (24 palabras, 256 bits) nunca se envía en claro al servidor; desenvuelve `Vault DEK` en el Web Worker y permite establecer nueva `MP` en **O(1)** sin re-cifrar ítems ni documentos. |
+| **Olvido de correo de acceso o URL oficial** | **Capa 2 (Hoja de Emergencia Física 100 % Client-Side)** | La hoja impresa/PDF offline incluye URL canónica verificada, correo normalizado, fecha/versión, `Secret Key`, bloque de `Recovery Key` (impreso o en blanco para manuscrito) y códigos 2FA. |
+| **Pérdida/robo de dispositivo 2FA (teléfono + llave FIDO2) o incapacidad del titular** | **Capa 2 (10 códigos 2FA offline) + Capa 3 (Contacto de Confianza asimétrico)** | Ningún flujo usa SMS. Ante robo se usan códigos 2FA offline o 2da llave FIDO2; ante pérdida total/incapacidad, el Contacto de Confianza solicita la liberación tras el periodo de espera (48h / 7d / 14d) sujeto a veto inmediato del propietario. |
+
+### 6.2 Matriz de Amenazas STRIDE del Módulo de Recuperación
+
+| Amenaza | Vector de Ataque | Mitigación Obligatoria |
+| :--- | :--- | :--- |
+| **Robo físico de Hoja impresa / cola de impresora** | Un tercero inspecciona una impresora compartida o escanea la hoja. | Modo **"Imprimir Recovery Key en blanco para escritura a mano"** activable en el generador client-side; cero llamadas de red; `Cache-Control: no-store`; recomendación explícita de separar físicamente `Master Password` y Hoja impresa. |
+| **Reuso o compromiso silencioso de Recovery Key** | Un atacante obtiene una Recovery Key vieja tras una recuperación anterior. | **Rotación automática obligatoria:** usar la Recovery Key invalida de inmediato la versión previa (`recovery_key_version++`, sobrescritura atómica de `recovery_verifier_hash` y `recovery_encrypted_dek`), revoca todas las sesiones en Redis/PostgreSQL y exige confirmar 3 palabras de la nueva Recovery Key antes de confirmar el reset. |
+| **Fuerza bruta contra `/api/v1/recovery/verify`** | Intentos automatizados contra cuentas objetivo. | Rate-limiting ultra estricto en Redis (`max 3 intentos / 15 min` en producción por IP y por cuenta normalizada), `Argon2id` en cliente + re-hash `@node-rs/argon2` en servidor, y entropía mínima de **256 bits** (24 palabras BIP-39). |
+| **Servidor malicioso sustituyendo la llave pública del Contacto de Confianza (MitM)** | Un servidor comprometido entrega su propia `public_key_x25519` al propietario cuando este designa un contacto, intentando capturar `Vault DEK`. | La UI muestra obligatoriamente el **Fingerprint SAS (SHA-256 corto)** de `public_key_x25519` y exige confirmación explícita de verificación fuera de banda (llamada/en persona) antes de ejecutar el cifrado de `encrypted_grant_dek`. |
+| **Solicitud maliciosa o prematura del Contacto de Confianza** | El contacto (o alguien que comprometa la cuenta del contacto) solicita acceso sin emergencia real. | **Ventana de espera obligatoria** (`48h`, `7d` o `14d`) evaluada contra reloj autoritativo de PostgreSQL (`NOW() >= unlock_at`), notificación inmediata multi-canal al propietario con recordatorios periódicos y **botón de rechazo/revocación instantánea** que purga `encrypted_grant_dek`. |
+| **Fuga en memoria/storage del navegador durante onboarding o recuperación** | Persistencia accidental de las 24 palabras en `localStorage`, `sessionStorage`, Redux persistido, IndexedDB o logs `pino`. | Prohibición estricta de persistencia en navegador; las palabras viven solo en estado efímero en RAM durante el modal y se limpian (`zeroize` de `Uint8Array` + limpieza de estado React) al cerrar el flujo o disparar `pagehide`. Pino redacta `recoveryAuthProof`, `newRecoveryAuthProof`, `recoveryKey`, `encryptedGrantDek` y `privateKey`. |
+
+### 6.3 Reglas Inalterables de Onboarding y Rotación
+
+1. **Bloqueo duro de registro (Onboarding Gate):** `RegisterPage` **no permite** completar el alta ni navegar a la bóveda hasta que el usuario supere la verificación de **3 palabras aleatorias** de su `Recovery Key` (índices generados con `crypto.getRandomValues`, sin pistas en el DOM).
+2. **Invalidación inmediata tras uso:** `POST /api/v1/recovery/complete` valida el `recovery_reset_token` de un solo uso y `expectedRecoveryKeyVersion` en transacción atómica; cualquier intento de reutilizar la `Recovery Key` previa falla con `401` y registra alerta `CRITICAL` en `audit_logs`.
+3. **Revocación preventiva de grants tras rotación de DEK:** Si el propietario rota la propia `Vault DEK` (por sospecha de compromiso de RAM), el sistema marca como `REVOKED` los grants previos en `trusted_emergency_grants` y notifica la necesidad de re-emitir el sobre cifrado para el contacto.
