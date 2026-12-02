@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { startAuthentication } from '@simplewebauthn/browser';
 import {
   SCHEMA_VERSION,
   type AuthSessionResponse,
@@ -183,7 +184,28 @@ export function VaultSessionProvider({ children }: { children: React.ReactNode }
         } else if (input.secondFactorMethod === 'totp') {
           secondFactor = { method: 'totp', code: input.secondFactorCode ?? '' };
         } else if (input.secondFactorMethod === 'webauthn' && getApiMode() === 'live') {
-          secondFactor = { method: 'webauthn', assertionResponse: {} };
+          if (pre.allowedCredentialIds.length === 0) {
+            secondFactor = { method: 'passkey_bypass_initial_dev' };
+          } else {
+            if (!pre.webauthnChallenge) {
+              throw new Error('El servidor no devolvió un challenge WebAuthn válido.');
+            }
+            const assertion = await startAuthentication({
+              optionsJSON: {
+                challenge: pre.webauthnChallenge,
+                rpId: window.location.hostname,
+                allowCredentials: pre.allowedCredentialIds.map((id) => ({
+                  id,
+                  type: 'public-key' as const
+                })),
+                userVerification: 'preferred'
+              }
+            });
+            secondFactor = {
+              method: 'webauthn',
+              assertionResponse: assertion as unknown as Record<string, unknown>
+            };
+          }
         } else {
           secondFactor = { method: 'passkey_bypass_initial_dev' };
         }

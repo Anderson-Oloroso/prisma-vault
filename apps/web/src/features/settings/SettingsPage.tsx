@@ -14,7 +14,9 @@ import { apiClient, getApiMode } from '../../lib/api-client';
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { accessToken, idleMinutes, setIdleMinutes } = useVaultSession();
-  const [keys, setKeys] = React.useState(() => apiClient.getDemoWebauthnKeys());
+  const [keys, setKeys] = React.useState(() =>
+    getApiMode() === 'demo' ? apiClient.getDemoWebauthnKeys() : []
+  );
   const [newKeyLabel, setNewKeyLabel] = React.useState('');
   const [logs, setLogs] = React.useState<AuditLogDto[]>([]);
 
