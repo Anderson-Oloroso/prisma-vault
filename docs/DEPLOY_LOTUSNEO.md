@@ -1,4 +1,4 @@
-# Guía de Despliegue Separado desde Monorepo — `vault.lotusneo.dev` (Plan \$0 / Permanente)
+# Guía de Despliegue Separado desde Monorepo — `prisma-vault.lotusneo.dev` (Plan \$0 / Permanente)
 
 Esta guía despliega **Prisma Vault** en producción desde este mismo monorepo (sin dividir repositorios), dejando tu landing actual en `lotusneo.dev` intacta y publicando el frontend y backend de forma independiente en los planes gratuitos más duraderos.
 
@@ -8,7 +8,7 @@ Esta guía despliega **Prisma Vault** en producción desde este mismo monorepo (
 
 ```mermaid
 flowchart LR
-    U["Navegador Limpio (Usuario)"] -->|"HTTPS TLS 1.3 (same-site)"| WEB["vault.lotusneo.dev\nNetlify Free (apps/web)"]
+    U["Navegador Limpio (Usuario)"] -->|"HTTPS TLS 1.3 (same-site)"| WEB["prisma-vault.lotusneo.dev\nNetlify Free (apps/web)"]
     WEB -->|"API HTTPS + EdDSA JWT + Cookie Secure"| API["api.vault.lotusneo.dev\nRender Free Docker (apps/api)"]
     U -->|"PUT/GET Chunks 1 MiB Cifrados (URLs Prefirmadas)"| R2["Cloudflare R2 Free\n(10 GB permanentes)"]
 
@@ -17,7 +17,7 @@ flowchart LR
     API -->|"Alertas HTTPS Dead Man's Switch"| RS["Resend Free\n(3,000 emails/mes)"]
 ```
 
-- **Por qué funciona sin tocar `lotusneo.dev`:** tanto `vault.lotusneo.dev` como `api.vault.lotusneo.dev` comparten el dominio registrable `lotusneo.dev` (comprado en **Porkbun**), por lo que el navegador los clasifica como **`same-site`** y WebAuthn (`WEBAUTHN_RP_ID=vault.lotusneo.dev`) + CSRF guard (`Sec-Fetch-Site: same-site`) funcionan sin bloqueos.
+- **Por qué funciona sin tocar `lotusneo.dev`:** tanto `prisma-vault.lotusneo.dev` como `api.vault.lotusneo.dev` comparten el dominio registrable `lotusneo.dev` (comprado en **Porkbun**), por lo que el navegador los clasifica como **`same-site`** y WebAuthn (`WEBAUTHN_RP_ID=prisma-vault.lotusneo.dev`) + CSRF guard (`Sec-Fetch-Site: same-site`) funcionan sin bloqueos.
 
 ---
 
@@ -50,11 +50,11 @@ flowchart LR
 
 ### 1.3 Cloudflare R2 (`https://dash.cloudflare.com`, opcional para documentos hasta 50 MB)
 1. Crea un bucket privado `prisma-vault-prod`.
-2. Configura la política **CORS** del bucket exactamente para `https://vault.lotusneo.dev`:
+2. Configura la política **CORS** del bucket exactamente para `https://prisma-vault.lotusneo.dev`:
    ```json
    [
      {
-       "AllowedOrigins": ["https://vault.lotusneo.dev"],
+       "AllowedOrigins": ["https://prisma-vault.lotusneo.dev"],
        "AllowedMethods": ["GET", "PUT", "HEAD"],
        "AllowedHeaders": ["Content-Type"],
        "ExposeHeaders": ["ETag"],
@@ -99,7 +99,7 @@ Copia `JWT_EDDSA_PRIVATE_KEY_PEM`, `JWT_EDDSA_PUBLIC_KEY_PEM` y `SERVER_TOTP_ENC
 2. Netlify detectará automáticamente [netlify.toml](file:///C:/Users/Henrik/Music/Projects/prisma-vault/netlify.toml):
    - Compila solo `@prisma-vault/shared`, `@prisma-vault/crypto` y `@prisma-vault/web` hacia `apps/web/dist`.
    - Aplica automáticamente la **CSP estricta**, `HSTS`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` y `VITE_API_MODE=live` hacia `https://api.vault.lotusneo.dev/api/v1`.
-3. En **Domain management → Add custom domain**, añade **`vault.lotusneo.dev`** y anota el destino `CNAME` (`<tu-sitio>.netlify.app`).
+3. En **Domain management → Add custom domain**, añade **`prisma-vault.lotusneo.dev`** y anota el destino `CNAME` (`<tu-sitio>.netlify.app`).
 
 ---
 
@@ -109,9 +109,9 @@ En el panel DNS de **Porkbun** para `lotusneo.dev` (**sin borrar tus registros a
 
 | Tipo | Host | Valor / Destino | Propósito |
 | :--- | :--- | :--- | :--- |
-| **CNAME** | `vault` | `<tu-sitio>.netlify.app` | Interfaz web HTTPS en `vault.lotusneo.dev` |
+| **CNAME** | `prisma-vault` | `<tu-sitio>.netlify.app` | Interfaz web HTTPS en `prisma-vault.lotusneo.dev` |
 | **CNAME** | `api.vault` | `<tu-servicio>.onrender.com` *(o el target que muestre Render)* | API HTTPS en `api.vault.lotusneo.dev` |
 
 Una vez propagado DNS y emitidos los certificados TLS en Netlify y Render:
 1. Comprueba `https://api.vault.lotusneo.dev/api/v1/health/ready` → debe responder HTTP `200` (`{"status":"ready","postgres":"ok","redis":"ok"}`).
-2. Abre `https://vault.lotusneo.dev`, verifica que aparece el badge **`Live TLS`**, crea tu bóveda real, descarga/imprime tu **Hoja de Emergencia** y registra al menos **2 llaves FIDO2/WebAuthn** en **Seguridad**.
+2. Abre `https://prisma-vault.lotusneo.dev`, verifica que aparece el badge **`Live TLS`**, crea tu bóveda real, descarga/imprime tu **Hoja de Emergencia** y registra al menos **2 llaves FIDO2/WebAuthn** en **Seguridad**.
