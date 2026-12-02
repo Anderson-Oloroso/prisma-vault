@@ -9,6 +9,11 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Planned
 - **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`prisma-vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
 
+## [0.3.0] - 2026-12-02
+
+### Changed
+- **Identidad cromática Lotus Neo Deep Crimson (`apps/web`):** paleta de tokens en `src/styles/globals.css`, `public/favicon.svg` adaptativo y `<meta name="theme-color">` alineados con la base oscura de Lotus Neo (`#0b0f19`) y rojo carmesí profundo intenso (`#c81d38` en oscuro / `#8f1128` en claro).
+
 ## [0.2.2] - 2026-12-02
 
 ### Changed
@@ -63,7 +68,8 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Fixed
 - Alineación cruzada entre los 8 documentos en `fix/docs-coherence` (`AuthProof`, formato `Secret Key` de 28 símbolos Base32 Crockford con checksum de 12 bits, esquema PostgreSQL 17 unificado, excepción de migraciones Prisma en `.gitignore` y sintaxis `erDiagram` en Mermaid).
 
-[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.1...v0.2.0
