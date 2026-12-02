@@ -9,6 +9,12 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Planned
 - **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
 
+## [0.2.1] - 2026-12-02
+
+### Fixed
+- **Docker / Render (`apps/api/Dockerfile` + `.dockerignore` + `render.yaml`):** agregado `.dockerignore` raíz para evitar sobrescribir `node_modules` del contenedor ni copiar `.env` o `.git` en el contexto Docker; añadido `openssl` en Alpine (`base` y `runtime`) requerido por Prisma 6; e incluidos `packages/shared/node_modules` y `apps/api/node_modules` en la etapa `runtime`.
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** ejecución de build de `@prisma-vault/shared`, `@prisma-vault/crypto` y `prisma generate` previa a `pnpm lint` y `pnpm -r typecheck`, además de `prisma generate` antes de `test-crypto-and-api`.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
@@ -52,7 +58,8 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Fixed
 - Alineación cruzada entre los 8 documentos en `fix/docs-coherence` (`AuthProof`, formato `Secret Key` de 28 símbolos Base32 Crockford con checksum de 12 bits, esquema PostgreSQL 17 unificado, excepción de migraciones Prisma en `.gitignore` y sintaxis `erDiagram` en Mermaid).
 
-[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Anderson-Oloroso/prisma-vault/releases/tag/v0.1.0
