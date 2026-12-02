@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: var(--pv-background);
+  --color-foreground: var(--pv-foreground);
+  --color-surface: var(--pv-surface);
+  --color-surface-elevated: var(--pv-surface-elevated);
+  --color-border: var(--pv-border);
+  --color-muted: var(--pv-muted);
+  --color-muted-foreground: var(--pv-muted-foreground);
+  --color-accent: var(--pv-accent);
+  --color-accent-foreground: var(--pv-accent-foreground);
+  --color-destructive: var(--pv-destructive);
+  --color-destructive-foreground: var(--pv-destructive-foreground);
+  --color-success: var(--pv-success);
+  --color-warning: var(--pv-warning);
+}
+
+:root {
+  --pv-background: #f6f8fb;
+  --pv-foreground: #0f172a;
+  --pv-surface: #ffffff;
+  --pv-surface-elevated: #eef2f7;
+  --pv-border: #cbd5e1;
+  --pv-muted: #e2e8f0;
+  --pv-muted-foreground: #475569;
+  --pv-accent: #0f4c81;
+  --pv-accent-foreground: #ffffff;
+  --pv-destructive: #b91c1c;
+  --pv-destructive-foreground: #ffffff;
+  --pv-success: #0f766e;
+  --pv-warning: #b45309;
+  color-scheme: light;
+}
+
+.dark {
+  --pv-background: #090e1a;
+  --pv-foreground: #f1f5f9;
+  --pv-surface: #111827;
+  --pv-surface-elevated: #1e293b;
+  --pv-border: #334155;
+  --pv-muted: #1e293b;
+  --pv-muted-foreground: #94a3b8;
+  --pv-accent: #38bdf8;
+  --pv-accent-foreground: #082f49;
+  --pv-destructive: #ef4444;
+  --pv-destructive-foreground: #ffffff;
+  --pv-success: #2dd4bf;
+  --pv-warning: #f59e0b;
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--pv-background);
+  color: var(--pv-foreground);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only-sheet {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
