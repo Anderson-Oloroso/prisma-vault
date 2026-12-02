@@ -1,13 +1,13 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <style>
     :root {
-      --pv-brand: #0f4c81;
+      --pv-brand: #8f1128;
       --pv-core: #ffffff;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --pv-brand: #38bdf8;
-        --pv-core: #090e1a;
+        --pv-brand: #c81d38;
+        --pv-core: #0b0f19;
       }
     }
   </style>
