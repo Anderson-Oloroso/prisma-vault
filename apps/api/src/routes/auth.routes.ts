@@ -25,7 +25,7 @@ import { validateBody } from '../middleware/validate.js';
 const webauthnRegisterVerifySchema = z
   .object({
     deviceLabel: z.string().trim().min(1).max(80),
-    response: z.record(z.unknown())
+    response: z.record(z.string(), z.unknown())
   })
   .strict();
 

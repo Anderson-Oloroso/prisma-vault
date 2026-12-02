@@ -7,17 +7,15 @@ export function validateBody(schema: ZodTypeAny): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction) => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
-      const flattened = result.error.flatten().fieldErrors;
       const normalized: Record<string, string[]> = {};
-      for (const [key, val] of Object.entries(flattened)) {
-        if (val && val.length > 0) {
-          normalized[key] = val;
-        }
+      for (const issue of result.error.issues) {
+        const key = issue.path.length > 0 ? issue.path.join('.') : '_root';
+        (normalized[key] ??= []).push(issue.message);
       }
       next(new AppError(422, ERROR_CODES.VALIDATION_ERROR, 'Invalid request payload', normalized));
       return;
     }
-    req.body = result.data as unknown;
+    req.body = result.data;
     next();
   };
 }
