@@ -9,7 +9,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-02
 - **Contexto:** Prisma Vault almacenará credenciales críticas, semillas TOTP, llaves privadas SSH/cripto y documentos legales personales (hasta 50 MB). El sistema se despliega en infraestructura self-hosted (Docker/Dokploy) respaldada por almacenamiento de objetos (MinIO/Cloudflare R2) y PostgreSQL 17. Si el servidor VPS, los backups o el bucket fueran comprometidos o requeridos por terceros, el operador técnico no debe tener capacidad matemática para descifrar el contenido.
-- **Decisión:** Implementar **arquitectura Zero-Knowledge estricta en el cliente**. Toda derivación de llaves (`Argon2id` + `HKDF-SHA-256`) y todo cifrado/descifrado (`XChaCha20-Poly1305`) ocurre exclusivamente dentro de un **Web Worker aislado** en el navegador usando `packages/crypto`. El servidor solo recibe una `AuthKey` derivada (que además re-hashea con `@node-rs/argon2`) y almacena blobs opacos (*ciphertexts* + *nonces* + metadatos mínimos de integridad).
+- **Decisión:** Implementar **arquitectura Zero-Knowledge estricta en el cliente**. Toda derivación de llaves (`Argon2id` + `HKDF-SHA-256`) y todo cifrado/descifrado (`XChaCha20-Poly1305`) ocurre exclusivamente dentro de un **Web Worker aislado** en el navegador usando `packages/crypto`. El servidor solo recibe `AuthProof = Argon2id(AuthKey, auth_salt)` (que además re-hashea con `@node-rs/argon2` como `auth_verifier_hash`) y almacena blobs opacos (*ciphertexts* + *nonces* + metadatos mínimos de integridad).
 - **Alternativas Descartadas:**
   - *Cifrado en Servidor con KMS (AWS KMS / Vault Transit / SSE-S3):*
     - **Pros:** Permite búsqueda *full-text* en servidor, recuperación de contraseña por correo y menor carga computacional en dispositivos móviles modestos.
@@ -30,8 +30,8 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Fecha:** 2026-12-02
 - **Contexto:** El motor criptográfico correrá en navegadores web modernos (incluyendo sesiones limpias/incógnito y dispositivos móviles) sobre `WebAssembly` y JS moderno. Se requiere resistencia a ataques de fuerza bruta por GPU/ASIC, inmunidad práctica a colisión de nonces aleatorios y separación limpia entre autenticación y cifrado, con verificación determinista mediante *Known Answer Tests* (KATs).
 - **Decisión:** Adoptar el conjunto moderno auditado:
-  1. **KDF:** `Argon2id` vía `hash-wasm` en Web Worker (`64 MiB`, `t=3`, `p=1`, `32 bytes`), con sal `SHA-256(normalized_email || user_server_salt || SK)`. En servidor, re-hash de `AuthKey` y `recovery_codes` vía `@node-rs/argon2`.
-  2. **Expansión de Llaves:** `HKDF-SHA-256` (`@noble/hashes`) para separar `AuthKey` y `VaultWrapKey (KEK)`.
+  1. **KDF:** `Argon2id` vía `hash-wasm` en Web Worker (`64 MiB`, `t=3`, `p=1`, `32 bytes`), con sal `SHA-256(normalized_email || user_server_salt || SK)`, más derivación cliente de `AuthProof = Argon2id(AuthKey, auth_salt)`. En servidor, re-hash de `AuthProof` y `recovery_codes` vía `@node-rs/argon2`.
+  2. **Expansión de Llaves:** `HKDF-SHA-256` (`@noble/hashes`) con etiquetas disjuntas `"prisma-vault:v1:auth-key"` (`AuthKey`) y `"prisma-vault:v1:vault-wrap-key"` (`VaultWrapKey / KEK`).
   3. **Jerarquía KEK/DEK:** `VaultWrapKey (KEK)` envuelve una `Vault DEK` (256 bits), y cada documento usa una `FileKey` aleatoria de 256 bits envuelta por `Vault DEK`.
   4. **AEAD:** `XChaCha20-Poly1305` (`@noble/ciphers`) con nonces de 192 bits y `AAD` estricto por registro o chunk.
 - **Alternativas Descartadas:**
@@ -52,8 +52,8 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-02
-- **Contexto:** Si un atacante obtiene el dump de la base de datos (`encrypted_vault_dek` + `user_server_salt` + `auth_key_hash`), podría intentar ataques de diccionario offline contra contraseñas maestras débiles o reutilizadas. Adicionalmente, en un modelo web accesible desde cualquier navegador limpio, la defensa no puede depender solo de la entropía humana.
-- **Decisión:** Exigir un esquema **Dual-Secret**: `Master Password` (>= 16 caracteres) combinada criptográficamente en la sal del KDF con una `Secret Key` de 128 bits generada localmente en formato Base32 Crockford legible (`PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX` con checksum). La `Secret Key` nunca se almacena en el servidor y se entrega al usuario en el **Emergency Kit PDF**.
+- **Contexto:** Si un atacante obtiene el dump de la base de datos (`encrypted_dek` + `user_server_salt` + `auth_salt` + `auth_verifier_hash`), podría intentar ataques de diccionario offline contra contraseñas maestras débiles o reutilizadas. Adicionalmente, en un modelo web accesible desde cualquier navegador limpio, la defensa no puede depender solo de la entropía humana.
+- **Decisión:** Exigir un esquema **Dual-Secret**: `Master Password` (>= 16 caracteres) combinada criptográficamente en la sal del KDF con una `Secret Key` de 128 bits protegida con checksum de 12 bits, generada localmente en formato Base32 Crockford legible (`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`, 28 símbolos). La `Secret Key` nunca se almacena en el servidor y se entrega al usuario en el **Emergency Kit PDF**.
 - **Alternativas Descartadas:**
   - *Solo Contraseña Maestra (modelo Bitwarden/KeePass básico):*
     - **Pros:** Menor fricción inicial al iniciar sesión en un equipo nuevo.
@@ -63,8 +63,8 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
     - **Contras:** Imposible de teclear manualmente desde un papel impreso en un navegador limpio tras perder la laptop y el teléfono.
 - **Consecuencias:**
   - **Positivas:** Eleva la entropía efectiva de ataque offline en +128 bits adicionales; el formato Base32 Crockford evita ambigüedades visuales (`0/O`, `1/I/L`) al transcribir desde papel en emergencias.
-  - **Negativas / Riesgos:** Mayor fricción en un dispositivo nuevo sin caché (requiere teclear 24–26 caracteres alfanuméricos de la Hoja de Emergencia).
-  - **Mitigación:** Diseño UX limpio con auto-formato en bloques de 6 caracteres, validación inmediata de dígito verificador en cliente antes de ejecutar Argon2id y guía clara de resguardo físico offline.
+  - **Negativas / Riesgos:** Mayor fricción en un dispositivo nuevo sin caché (requiere teclear 28 símbolos alfanuméricos tras `PV1-` desde la Hoja de Emergencia).
+  - **Mitigación:** Diseño UX limpio con auto-formato en bloques de 7 caracteres, validación inmediata del checksum de 12 bits en cliente antes de ejecutar Argon2id y guía clara de resguardo físico offline.
 
 ---
 
@@ -137,7 +137,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
     - **Contras:** Cold starts notables al inicializar `@node-rs/argon2`, ausencia de conexiones TCP persistentes óptimas sin poolers externos para PostgreSQL/Redis, límites de payload y complejidad para replicar exactamente el mismo entorno en local con Docker Compose.
   - *PaaS acoplado propietario (ej. Firebase / Supabase Auth):*
     - **Pros:** Acelera prototipos iniciales.
-    - **Contras:** Acopla la capa de autenticación a esquemas externos incompatibles con nuestro flujo Dual-Secret + `AuthKey` + WebAuthn personalizado y rompe el control total Zero-Knowledge sobre los flujos de sesión.
+    - **Contras:** Acopla la capa de autenticación a esquemas externos incompatibles con nuestro flujo Dual-Secret + `AuthProof` + WebAuthn personalizado y rompe el control total Zero-Knowledge sobre los flujos de sesión.
 - **Consecuencias:**
   - **Positivas:** Control total de red, headers, Redis local sin latencia WAN, paridad dev/prod con `docker-compose.yml` y costos predecibles con egress gratuito en Cloudflare R2.
   - **Negativas / Riesgos:** Responsabilidad operativa sobre parches de sistema operativo, renovación de certificados y verificación periódica de restauración de backups.
@@ -152,7 +152,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Contexto:** Un proyecto criptográfico Zero-Knowledge no tolera commits mezclados que alteren simultáneamente primitivas KDF, migraciones SQL y estilos UI sin trazabilidad ni revisión. Además, se requiere mantener la rama `main` siempre desplegable y protegida por gates automáticos en GitHub Actions.
 - **Decisión:** Adoptar **GitFlow Superatómico** con **Conventional Commits**:
   - Ramas permanentes: `main` (producción etiquetada SemVer) y `develop` (integración continua).
-  - Ramas efímeras atómicas por unidad lógica: `docs/*`, `feature/*`, `fix/*`, `chore/*`, `release/*`, `hotfix/*`.
+  - Ramas efímeras atómicas por unidad lógica: `docs/*`, `feature/*`, `fix/*`, `security/*`, `chore/*`, `release/*`, `hotfix/*`.
   - Commits pequeños, cohesivos y verificables (`feat(crypto): ...`, `fix(api): ...`, `docs(adr): ...`) con PRs obligatorios hacia `develop` y `main` respaldados por `ci.yml`.
 - **Alternativas Descartadas:**
   - *Trunk-Based con push directo a `main`:*

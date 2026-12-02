@@ -22,26 +22,40 @@ La selección tecnológica de **Prisma Vault** responde a cuatro invariantes de 
 
 ```text
 prisma-vault/
+├── .github/workflows/           # ci.yml (lint, typecheck, vitest, KATs, playwright, gitleaks, pnpm audit)
 ├── apps/
-│   ├── web/                     # SPA React 19 + Vite 6 + Tailwind v4 + shadcn/ui
-│   │   └── src/workers/
-│   │       └── crypto.worker.ts # Web Worker aislado (Argon2id, HKDF, XChaCha20-Poly1305)
-│   └── api/                     # Backend Node.js 22 LTS (ESM) + Express 5
-│       └── src/
-│           ├── routes/          # Enrutamiento HTTP + rate limits + validación Zod
-│           ├── controllers/     # Adaptación HTTP req/res (sin lógica de negocio)
-│           ├── services/        # Orquestación auth, sesiones, bóveda cifrada, R2/MinIO
-│           └── repositories/    # Acceso a PostgreSQL 17 (Prisma) y Redis 7
+│   ├── web/                     # SPA React 19 + Vite 6 + TypeScript 5.7 + Tailwind v4 + shadcn/ui
+│   │   ├── src/workers/
+│   │   │   └── crypto.worker.ts # Web Worker aislado (Argon2id, HKDF, XChaCha20-Poly1305)
+│   │   └── Dockerfile
+│   └── api/                     # Backend Node.js 22 LTS (ESM) + Express 5 + TypeScript 5.7
+│       ├── prisma/              # schema.prisma + migrations/
+│       ├── src/
+│       │   ├── config/          # env.ts (validación Zod), logger.ts (Pino redactado)
+│       │   ├── middleware/      # auth-jwt, csrf-origin, rate-limit, validate, error-handler, security-headers
+│       │   ├── routes/          # Enrutamiento HTTP declarativo
+│       │   ├── controllers/     # Adaptación HTTP req/res (sin lógica de negocio)
+│       │   ├── services/        # Orquestación auth, sesiones, bóveda cifrada, R2/MinIO, emergency
+│       │   ├── repositories/    # Acceso a PostgreSQL 17 (Prisma) y Redis 7
+│       │   └── server.ts
+│       └── Dockerfile
 ├── packages/
 │   ├── crypto/                  # Motor criptográfico cliente-only (NUNCA importado por apps/api)
-│   └── shared/                  # Esquemas Zod públicos, tipos DTO y constantes de contrato
+│   └── shared/                  # Esquemas Zod públicos, tipos DTO ciphertext-only y constantes de contrato
 ├── database/
-│   ├── ddl/                     # Definición de esquemas, tablas, PK/FK e índices PostgreSQL 17
+│   ├── ddl/                     # Definición de esquemas, tablas, PK/FK, índices y RLS PostgreSQL 17
 │   ├── dml/                     # Funciones, triggers de auditoría/updated_at y semillas base
 │   └── dql/                     # Consultas parametrizadas de verificación y auditoría
 ├── bruno/                       # Colección HTTP versionada para pruebas reproducibles de API
-├── docker-compose.yml           # Orquestación local: web, api, postgres 17, redis 7, minio
-└── pnpm-workspace.yaml          # Definición de workspaces + política strictDepBuilds / allowBuilds
+├── e2e/                         # Pruebas Playwright (incluye recuperación en navegador limpio)
+├── infra/
+│   ├── docker/                  # docker-compose.yml (local: pg17, redis7, minio, mailpit), docker-compose.prod.yml
+│   └── backups/                 # Scripts pg_dump cifrados con age + sincronización off-site R2
+├── docs/                        # Los 8 documentos maestros de planificación y arquitectura
+├── .env.example                 # Plantilla de variables sin secretos
+├── .gitignore                   # Reglas estrictas contra fugas (.env*, *.pem, *.key, backups/)
+├── pnpm-workspace.yaml          # Definición de workspaces + política strictDepBuilds / allowBuilds
+└── README.md
 ```
 
 ### Frontera Estática Cliente/Servidor
@@ -88,10 +102,10 @@ prisma-vault/
 Prisma Vault nunca confía la seguridad de la bóveda únicamente a una contraseña memorizable:
 
 - **`Master Password (MP)`:** Passphrase elegida por el usuario con longitud mínima obligatoria de **16 caracteres** (`>= 16 chars`). Permanece siempre en el cliente.
-- **`Secret Key (SK)`:** Secreto aleatorio de **128 bits** generado mediante el CSPRNG del navegador (`crypto.getRandomValues(new Uint8Array(16))`), formateado para lectura humana con alfabeto **Base32 Crockford** (excluye `I`, `L`, `O`, `U` para evitar errores de transcripción) bajo el formato `PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX` y resguardado en la **Hoja de Emergencia física**. El servidor jamás recibe ni almacena `SK`.
+- **`Secret Key (SK)`:** Secreto aleatorio de **128 bits** generado mediante el CSPRNG del navegador (`crypto.getRandomValues(new Uint8Array(16))`), protegido con un **checksum de 12 bits** (`140` bits totales = `28` símbolos en alfabeto **Base32 Crockford**, excluyendo `I`, `L`, `O`, `U`) bajo el formato canónico **`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`** y resguardado en la **Hoja de Emergencia física**. El servidor jamás recibe ni almacena `SK`.
 
 > [!NOTE]
-> **Nota técnica de implementación (`SK` 128 bits y Base32 Crockford):** En Base32 Crockford cada símbolo codifica 5 bits. Para representar 128 bits íntegros sin truncamiento se requieren `ceil(128 / 5) = 26` símbolos útiles (130 bits con 2 bits de relleno en cero) tras el prefijo de versión `PV1-`, o bien utilizar la plantilla visual de 24 símbolos (`120` bits de entropía efectiva). `packages/crypto` debe documentar y probar de forma determinista en `KATs` si la codificación canónica conserva los 128 bits en 26 caracteres o valida la plantilla de 24 símbolos sin pérdida silenciosa de entropía.
+> **Exactitud matemática Base32 Crockford (128 bits íntegros + checksum):** Cada símbolo Base32 Crockford codifica 5 bits (`28 * 5 = 140` bits). Los primeros 128 bits corresponden íntegros a la entropía CSPRNG y los 12 bits restantes actúan como dígito verificador de integridad (`CRC-12` / `SHA-256` truncado), permitiendo detectar errores de transcripción al instante en el navegador limpio antes de ejecutar Argon2id.
 
 Antes de invocar Argon2id, el cliente solicita `user_server_salt` (32 bytes aleatorios por cuenta almacenados en `users`) y los parámetros `kdf_params` mediante pre-login, y construye una **sal compuesta de 32 bytes**:
 
@@ -160,13 +174,13 @@ Todos los datos de bóveda usan **AEAD XChaCha20-Poly1305** (`draft-irtf-cfrg-xc
   - **Protección:** Vincula criptográficamente el texto cifrado al propietario, a la bóveda, al identificador del registro y a su versión de esquema/registro, bloqueando ataques de trasplante entre usuarios (IDOR a nivel de base de datos) y rollback silencioso de versiones antiguas.
 
 - **Documentos legales hasta 50 MB (`encrypted_documents`):**
-  - Cada documento recibe una **`FileKey` aleatoria de 256 bits** generada en el Web Worker y envuelta con `Vault DEK`.
+  - Cada documento recibe una **`FileKey` aleatoria de 256 bits** generada en el Web Worker y envuelta con `Vault DEK` (`encrypted_file_key`, `file_key_nonce`).
   - El archivo se lee y cifra por **streaming en chunks de 1 MiB (`1,048,576` bytes)**, cada uno con nonce aleatorio de 24 bytes y AAD específico por fragmento:
     ```text
     AAD_chunk = canonicalEncode(file_id, chunk_index, is_final_chunk)
     ```
   - **Protección:** Impide que un almacenamiento S3/R2 comprometido reordene chunks, elimine bloques intermedios o trunque el final de un PDF legal sin provocar fallo inmediato de verificación del tag Poly1305 de 128 bits.
-  - **Privacidad de metadatos:** El nombre original del archivo, extensión y tipo MIME viven cifrados dentro del ítem correspondiente en `vault_items`; en PostgreSQL (`encrypted_documents`) y en MinIO/Cloudflare R2 únicamente existen identificadores opacos (`file_id` UUID), tamaños cifrados y digests de integridad de chunks.
+  - **Privacidad de metadatos:** El nombre original del archivo, extensión y tipo MIME viven cifrados dentro de `encrypted_metadata` (con `Vault DEK`) y/o en `vault_items`; en PostgreSQL y en MinIO/Cloudflare R2 únicamente existen identificadores opacos (`object_key` UUID), tamaños cifrados y digests de integridad de chunks.
 
 ### 4.4 Higiene de Memoria en Cliente
 
@@ -199,15 +213,15 @@ Todos los datos de bóveda usan **AEAD XChaCha20-Poly1305** (`draft-irtf-cfrg-xc
 
 ### 5.3 Esquema de Datos (`PostgreSQL 17` + `database/{ddl,dml,dql}`)
 
-Las entidades de persistencia siguen la separación estricta `ddl/`, `dml/` y `dql/` sincronizada con Prisma ORM:
+Las entidades de persistencia siguen la separación estricta `ddl/`, `dml/` y `dql/` sincronizada con Prisma ORM (esquema maestro en `docs/ARCHITECTURE.md` §5):
 
-- `users`: `id`, `email`, `user_server_salt`, `kdf_params` (JSONB), `auth_verifier_hash`, `encrypted_dek`, `totp_secret_encrypted` (opcional, cifrado en reposo de servidor solo si TOTP activo o bajo esquema protegido), timestamps.
-- `webauthn_credentials`: `id`, `user_id`, `credential_id`, `public_key`, `counter`, `transports`, `device_label`, `created_at`, `last_used_at`.
-- `recovery_codes`: `id`, `user_id`, `code_hash` (Argon2id), `used_at`, `created_at`.
-- `sessions`: `id`, `user_id`, `family_id`, `refresh_token_hash`, `user_agent_summary`, `revoked_at`, `expires_at`, `created_at`.
-- `vault_items`: `id`, `user_id`, `item_type`, `item_version`, `schema_version`, `nonce` (24 bytes), `encrypted_payload` (título, usuario, secretos, notas, metadatos de documentos), `deleted_at`, timestamps.
-- `encrypted_documents`: `id` (`file_id`), `user_id`, `vault_item_id`, `wrapped_file_key`, `chunk_size_bytes` (1 MiB), `chunk_count`, `total_ciphertext_bytes`, `storage_key` (UUID opaco en MinIO/R2), `created_at`.
-- `audit_logs`: `id`, `user_id`, `event_type`, `ip_hash` / contexto red, `outcome`, `metadata` (JSONB redactado, cero secretos), `created_at`.
+- `users`: `id`, `email`, `auth_verifier_hash`, `user_server_salt`, `auth_salt`, `kdf_params` (JSONB), `encrypted_dek`, `kek_nonce`, `totp_secret_encrypted`, `panic_locked`, `created_at`, `updated_at`.
+- `webauthn_credentials`: `id`, `user_id`, `credential_id`, `public_key`, `counter`, `device_label`, `transports` (`text[]`), `last_used_at`, `revoked_at`, `created_at`.
+- `recovery_codes`: `id`, `user_id`, `code_hash` (Argon2id), `batch_version`, `used_at`, `created_at`.
+- `sessions`: `id`, `user_id`, `family_id`, `refresh_token_hash`, `ip_address`, `user_agent_summary`, `expires_at`, `revoked_at`, `created_at`.
+- `vault_items`: `id`, `user_id`, `vault_id`, `item_type`, `encrypted_payload`, `nonce` (24 bytes), `item_version`, `schema_version`, `deleted_at`, `created_at`, `updated_at`.
+- `encrypted_documents`: `id` (`file_id`), `user_id`, `vault_item_id`, `object_key` (UUID opaco en MinIO/R2), `encrypted_file_key`, `file_key_nonce`, `encrypted_metadata`, `metadata_nonce`, `total_ciphertext_bytes`, `chunk_count`, `chunk_size_bytes` (`1 MiB`), `status`, `checksum_sha256`, `deleted_at`, `created_at`, `updated_at`.
+- `audit_logs`: `id`, `user_id`, `event_type`, `severity`, `outcome`, `ip_address`, `user_agent_summary`, `metadata_safe` (JSONB redactado, cero secretos), `created_at`.
 
 ---
 

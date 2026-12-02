@@ -13,7 +13,7 @@
 
 | Categoría | Elementos Públicos por Diseño (Sin Impacto si se Divulgan) | Secretos Reales (Única Base de Confidencialidad) |
 | :--- | :--- | :--- |
-| **Criptografía de Usuario** | Código de `packages/crypto`, esquema de derivación Argon2id + HKDF-SHA-256, algoritmo XChaCha20-Poly1305, estructura `AAD`, `user_server_salt` y `kdf_params`. | `Master Password (MP)` (>= 16 chars), `Secret Key (SK)` (128 bits Base32 Crockford), llaves derivadas en RAM (`MK`, `VaultWrapKey`, `Vault DEK`, `FileKey`), llaves privadas FIDO2 y los 10 códigos de recuperación offline. |
+| **Criptografía de Usuario** | Código de `packages/crypto`, esquema de derivación Argon2id + HKDF-SHA-256, algoritmo XChaCha20-Poly1305, estructura `AAD`, `user_server_salt`, `auth_salt` y `kdf_params`. | `Master Password (MP)` (>= 16 chars), `Secret Key (SK)` (128 bits + 12-bit checksum Base32 Crockford `PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`), llaves derivadas en RAM (`MK`, `VaultWrapKey`, `Vault DEK`, `FileKey`), llaves privadas FIDO2 y los 10 códigos de recuperación offline. |
 | **Infraestructura y API** | Código de `apps/api`, esquemas Prisma, endpoints `bruno/`, cabeceras HTTP, configuración `Dockerfile` / `docker-compose.yml` y `.env.example`. | Archivo `.env` de runtime, llave privada `Ed25519` para JWT (`EdDSA`), credenciales de PostgreSQL 17 / Redis 7 / MinIO / Cloudflare R2 y llave privada `age` de respaldos off-site. |
 
 **Regla operativa:** Ninguna decisión de seguridad en Prisma Vault se apoya en ocultar rutas, ofuscar código cliente, usar sales fijas hardcodeadas o confiar en validaciones ejecutadas solo en el navegador.
@@ -37,14 +37,14 @@
 | **S — Spoofing** (Suplantación) | Robo de credenciales `AuthProof`, phishing de login, reuso de Refresh Token o suplantación SIM/SMS. | Modelo Dual-Secret (`MP + SK`) para derivar `AuthProof`; WebAuthn/FIDO2 vinculado al `rpID` (anti-phishing); prohibición de SMS; Refresh Token rotatorio con detección de reutilización en Redis 7. |
 | **T — Tampering** (Manipulación) | Alteración de ítems cifrados en PostgreSQL, reordenamiento o truncamiento de chunks en R2, manipulación de peticiones CSRF. | AEAD XChaCha20-Poly1305 (tag 128-bit) con `AAD` posicional y de propietario (`user_id \|\| vault_id \|\| item_id \|\| item_version \|\| schema_version` y `file_id \|\| chunk_index \|\| is_final_chunk`); cookies `SameSite=Strict` + validación `Origin` y `Sec-Fetch-Site`. |
 | **R — Repudiation** (Repudio) | Negación de inicios de sesión, uso de códigos de recuperación, revocación de llaves o descargas masivas. | Tabla inmutable `audit_logs` con eventos de autenticación, fallos 2FA, rotación de `SK`/`MP`, revocación de sesiones y operaciones de documentos (sin registrar secretos ni payloads). |
-| **I — Information Disclosure** (Divulgación) | Volcado de PostgreSQL/R2, inspección de `localStorage` tras robo de laptop, fuga en logs `pino` o metadatos de archivos legales. | Cifrado cliente previo a subida; nombres de archivo y MIME cifrados dentro de `vault_items` (objetos R2 con UUID opaco); cero llaves en `localStorage`/`IndexedDB`; `Uint8Array.fill(0)` al bloquear; `pino` redactando cabeceras y campos sensibles. |
+| **I — Information Disclosure** (Divulgación) | Volcado de PostgreSQL/R2, inspección de `localStorage` tras robo de laptop, fuga en logs `pino` o metadatos de archivos legales. | Cifrado cliente previo a subida; nombres de archivo y MIME cifrados dentro de `encrypted_metadata` y `vault_items` (objetos R2 con `object_key` UUID opaco); cero llaves en `localStorage`/`IndexedDB`; `Uint8Array.fill(0)` al bloquear; `pino` redactando cabeceras y campos sensibles. |
 | **D — Denial of Service** (Denegación) | Fuerza bruta contra endpoints Argon2id (`@node-rs/argon2`) o WebAuthn, subida abusiva de blobs > 50 MB. | `express-rate-limit` respaldado por `rate-limit-redis` en Redis 7; Cloudflare WAF/DDoS delante de Traefik; límites estrictos de cuerpo JSON y tamaño máximo de archivo (50 MB) validados con `zod` y políticas de URL firmada. |
 | **E — Elevation of Privilege** (Escalamiento) | Acceso IDOR a ítems/documentos de otro `user_id`, importación accidental de `packages/crypto` en API, scripts maliciosos en dependencias. | Filtro obligatorio por `user_id` del JWT verificado en `repositories/`; `AAD` ligado a `user_id` (doble barrera criptográfica); regla ESLint bloqueando `packages/crypto` en `apps/api`; Docker no-root; `pnpm` 10 `strictDepBuilds: true`. |
 
 ### 2.3 Análisis de Escenarios Críticos
 
 #### A. Servidor Comprometido (RCE en `apps/api` o Control del Host Dokploy)
-- **Qué obtiene el atacante:** `user_server_salt`, `kdf_params`, `auth_verifier_hash` (resultado de `@node-rs/argon2` sobre `AuthProof`), `encrypted_dek`, `vault_items` cifrados y blobs opacos en MinIO/R2, además de las llaves de sesión JWT `EdDSA` activas en memoria.
+- **Qué obtiene el atacante:** `user_server_salt`, `auth_salt`, `kdf_params`, `auth_verifier_hash` (resultado de `@node-rs/argon2` sobre `AuthProof`), `encrypted_dek`, `kek_nonce`, `vault_items` cifrados y blobs opacos en MinIO/R2, además de las llaves de sesión JWT `EdDSA` activas en memoria.
 - **Qué NO puede hacer el atacante:** No puede invertir `auth_verifier_hash` ni interceptar `AuthProof` en tránsito interno para derivar `MK` o `VaultWrapKey` (por separación unidireccional HKDF-SHA-256 + Argon2id), y carece de `MP` y `SK` para abrir `encrypted_dek` o los blobs de 50 MB.
 - **Limitación honesta del modelo web (Principio de Transparencia Técnica):** Un servidor comprometido en vivo **sí puede** observar metadatos operacionales (IPs si no están detrás de proxy, timestamps, tamaño y frecuencia de ítems/documentos) y, en futuros inicios de sesión mientras siga comprometido, podría intentar servir código JS/WASM troyanizado en `apps/web` para capturar `MP`/`SK` cuando el usuario los teclee. De igual modo, podría intentar borrar datos en disco vivo, riesgo mitigado mediante respaldos diarios `pg_dump` cifrados con **`age`** en un bucket R2 off-site cuya llave privada reside **fuera del servidor**.
 
@@ -134,13 +134,19 @@ SERVER_TOTP_ENCRYPTION_KEY=CHANGE_ME_64_HEX_CHARS_32_BYTES
 S3_PROVIDER=minio # minio | r2
 S3_ENDPOINT=http://minio:9000
 S3_REGION=auto
-S3_BUCKET=prisma-vault-blobs
+S3_BUCKET=prisma-vault-dev
 S3_ACCESS_KEY_ID=CHANGE_ME_MINIO_OR_R2_ACCESS_KEY
 S3_SECRET_ACCESS_KEY=CHANGE_ME_MINIO_OR_R2_SECRET_KEY
 S3_FORCE_PATH_STYLE=true # true para MinIO local, false para Cloudflare R2
 S3_PRESIGNED_URL_TTL_SECONDS=120
 MAX_PLAINTEXT_DOCUMENT_BYTES=52428800 # 50 MiB máximo en texto claro por documento
-MAX_ENCRYPTED_DOCUMENT_BYTES=52432896 # ~50 MiB + overhead AEAD (40 bytes nonce/tag por cada chunk de 1 MiB)
+MAX_ENCRYPTED_DOCUMENT_BYTES=52430800 # 50 MiB + 2000 B de overhead AEAD exacto (50 chunks * 40 B: 24 B nonce + 16 B tag)
+
+# --- SMTP Local / Notificaciones Operativas (NO-OTP: solo alertas de seguridad) ---
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+SMTP_SECURE=false
+SMTP_FROM="Prisma Vault Security <security@vault.local>"
 
 # --- Rate Limiting Distribuido (express-rate-limit + rate-limit-redis) ---
 RATE_LIMIT_GLOBAL_WINDOW_MS=900000
@@ -202,6 +208,8 @@ backups/
 !database/ddl/*.sql
 !database/dml/*.sql
 !database/dql/*.sql
+!apps/api/prisma/migrations/
+!apps/api/prisma/migrations/**/*.sql
 *.dump
 *.age
 
@@ -293,7 +301,7 @@ Durante el alta de cuenta (y tras cualquier rotación de `SK` o códigos de recu
 - **Generación 100 % local:** Se renderiza exclusivamente en cliente mediante vista de impresión aislada (`@media print` / `window.print()` -> *Guardar como PDF*) con cabecera `Cache-Control: no-store` y **cero llamadas de red**. Nunca se sube a MinIO/R2 ni pasa por `apps/api`.
 - **Contenido exacto del Emergency Kit:**
   1. Correo electrónico normalizado de la cuenta (`normalized_email`) y URL canónica oficial de Prisma Vault.
-  2. **`Secret Key (SK)` completa** (`PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX`).
+  2. **`Secret Key (SK)` completa** (`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`, 28 símbolos Base32 Crockford: 128 bits + 12-bit checksum).
   3. Espacio reservado en blanco para anotar **a mano** fuera de línea una pista segura o confirmación de la `Master Password (MP)` (recomendado almacenar la `MP` memorizada o en una ubicación física separada de la Hoja impresa).
   4. Lista numerada de los **10 códigos de recuperación 2FA de un solo uso** (>= 80 bits cada uno).
   5. Etiquetas de las **>= 2 llaves WebAuthn/FIDO2** registradas (ej. *YubiKey USB-C Llaveros* y *YubiKey Respaldo Caja Fuerte*) y respaldo opcional de la semilla TOTP si el usuario activó RFC 6238.
@@ -313,7 +321,7 @@ Durante el alta de cuenta (y tras cualquier rotación de `SK` o códigos de recu
 1. Introducir el **email** de la cuenta en la pantalla de inicio de sesión -> el navegador solicita `user_server_salt` y `kdf_params` mediante el endpoint pre-login.
 2. Recuperar la **Hoja de Emergencia física (Emergency Kit)** e ingresar:
    - **`Master Password (MP)`**
-   - **`Secret Key (SK)`** (`PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX`)
+   - **`Secret Key (SK)`** (`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`)
 3. El Web Worker (`src/workers/crypto.worker.ts`) ejecuta localmente `SHA-256` -> `Argon2id (64 MiB, t=3, p=1)` -> `HKDF-SHA-256` -> `AuthProof` y lo envía sobre TLS 1.3 para verificación de primer factor (`@node-rs/argon2`).
 
 #### Fase 2 — Superación del Segundo Factor (2FA) sin el Teléfono Robado

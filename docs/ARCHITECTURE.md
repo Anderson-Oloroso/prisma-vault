@@ -7,14 +7,14 @@
 
 ## 1. Arquitectura General Zero-Knowledge
 
-La arquitectura de Prisma Vault impone una frontera criptográfica estricta entre el **Plano de Confianza del Cliente** (navegador + Web Worker aislado) y el **Plano No Confiable de Infraestructura** (API Express, PostgreSQL, Redis, MinIO/R2). El servidor actúa únicamente como verificador de `AuthKey` re-hasheada, guardián de sesión/2FA y almacén autenticado de *ciphertexts*.
+La arquitectura de Prisma Vault impone una frontera criptográfica estricta entre el **Plano de Confianza del Cliente** (navegador + Web Worker aislado) y el **Plano No Confiable de Infraestructura** (API Express, PostgreSQL, Redis, MinIO/R2). El servidor actúa únicamente como verificador de `AuthProof` re-hasheada (`auth_verifier_hash`), guardián de sesión/2FA y almacén autenticado de *ciphertexts*.
 
 ```mermaid
 flowchart TD
     U["Usuario (Navegador Limpio)"] --> UI["React 19 + Vite 6 + shadcn/ui (RAM Volatil)"]
     UI -->|"postMessage sin bloqueo UI"| WW["Web Worker Aislado (crypto.worker.ts)"]
     WW -->|"Ejecuta primitivas puras"| PC["packages/crypto (Argon2id + HKDF + XChaCha20-Poly1305)"]
-    WW -->|"Deriva AuthKey + KEK y desenvuelve Vault DEK"| UI
+    WW -->|"Deriva AuthProof + KEK y desenvuelve Vault DEK"| UI
 
     UI -->|"HTTPS TLS 1.3 + Access JWT (EdDSA) + Cookie Refresh"| CF["Cloudflare DNS/WAF + Traefik Reverse Proxy"]
     CF --> API["apps/api (Node.js 22 ESM + Express 5)"]
@@ -54,19 +54,20 @@ sequenceDiagram
 
     User->>Web: Ingresa Email + Master Password (>= 16 chars)
     Web->>API: POST /api/v1/auth/register/init (normalized_email)
-    API-->>Web: Retorna user_server_salt (256-bit) y challenge
+    API-->>Web: Retorna user_server_salt (256-bit), auth_salt (256-bit) y challenge
     Web->>Worker: Solicita generar Secret Key + KDF + Vault DEK
-    Worker->>Worker: Genera SK (128-bit Base32 Crockford PV1-...)
+    Worker->>Worker: Genera SK (128-bit Base32 Crockford PV1-XXXXXXX-...)
     Worker->>Worker: salt = SHA-256(email || user_server_salt || SK)
     Worker->>Worker: MasterKey = Argon2id(MP, salt, 64 MiB, t=3, p=1)
     Worker->>Worker: HKDF-SHA-256(MasterKey) -> AuthKey + KEK
+    Worker->>Worker: AuthProof = Argon2id(AuthKey, auth_salt)
     Worker->>Worker: Genera Vault DEK (256-bit) y la envuelve con KEK (XChaCha20-Poly1305)
-    Worker->>Worker: Genera 10 codigos de recuperacion offline + zeroize(MasterKey, KEK)
-    Worker-->>Web: Retorna AuthKey, encrypted_vault_dek, recovery_codes, SK
+    Worker->>Worker: Genera 10 codigos de recuperacion offline + zeroize(MasterKey, AuthKey, KEK)
+    Worker-->>Web: Retorna AuthProof, encrypted_dek, kek_nonce, recovery_codes, SK
     Web->>Web: Genera Emergency Kit PDF en memoria (SK + 10 codigos)
-    Web->>API: POST /api/v1/auth/register/complete (email, AuthKey, encrypted_vault_dek, recovery_codes)
-    API->>API: Re-hashea AuthKey y recovery_codes con @node-rs/argon2
-    API->>DB: Inserta user, encrypted_vault_dek, recovery_codes y audit_log
+    Web->>API: POST /api/v1/auth/register/complete (email, AuthProof, encrypted_dek, kek_nonce, recovery_codes)
+    API->>API: Re-hashea AuthProof y recovery_codes con @node-rs/argon2
+    API->>DB: Inserta user, encrypted_dek, recovery_codes y audit_log
     API-->>Web: 201 Created + Access JWT (EdDSA) + Cookie Refresh HttpOnly
 ```
 
@@ -84,15 +85,15 @@ sequenceDiagram
 
     User->>Web: Ingresa Email + Master Password + Secret Key
     Web->>API: POST /api/v1/auth/prelogin (email)
-    API->>DB: Consulta user_server_salt y credenciales WebAuthn permitidas
-    API-->>Web: user_server_salt + webauthn_challenge
-    Web->>Worker: Deriva MasterKey (Argon2id) -> AuthKey + KEK
+    API->>DB: Consulta user_server_salt, auth_salt, kdf_params y credenciales WebAuthn
+    API-->>Web: user_server_salt + auth_salt + kdf_params + webauthn_challenge
+    Web->>Worker: Deriva MasterKey (Argon2id) -> AuthKey -> AuthProof + KEK
     User->>Web: Firma challenge con Llave FIDO2/WebAuthn
-    Web->>API: POST /api/v1/auth/login (email, AuthKey, webauthn_assertion)
-    API->>DB: Verifica AuthKey (@node-rs/argon2) y credencial FIDO2
+    Web->>API: POST /api/v1/auth/login (email, AuthProof, webauthn_assertion)
+    API->>DB: Verifica AuthProof (@node-rs/argon2 vs auth_verifier_hash) y credencial FIDO2
     API->>Redis: Crea familia de Refresh Token + TTL
-    API-->>Web: Access JWT (10m) + Refresh Cookie + encrypted_vault_dek
-    Web->>Worker: Desenvuelve Vault DEK con KEK y zeroize(KEK)
+    API-->>Web: Access JWT (10m) + Refresh Cookie + encrypted_dek + kek_nonce
+    Web->>Worker: Desenvuelve Vault DEK con KEK y zeroize(KEK, AuthKey)
     Web->>API: GET /api/v1/vault/items (Authorization Bearer JWT)
     API->>DB: SELECT ciphertexts WHERE user_id = sub AND deleted_at IS NULL
     API-->>Web: Lista de items cifrados (nonce, ciphertext, item_version, schema_version)
@@ -146,10 +147,10 @@ sequenceDiagram
     User->>Web: Abre Prisma Vault desde navegador limpio
     User->>Web: Ingresa Email + MP + SK (Hoja de Emergencia)
     User->>Web: Selecciona contingencia (Codigo Offline o 2da Llave WebAuthn)
-    Web->>API: POST /api/v1/auth/login/recovery (email, AuthKey, recovery_code)
-    API->>DB: Verifica AuthKey y hash Argon2id del recovery_code
+    Web->>API: POST /api/v1/auth/login/recovery (email, AuthProof, recovery_code)
+    API->>DB: Verifica AuthProof y hash Argon2id del recovery_code
     API->>DB: Marca recovery_code.used_at = NOW() (un solo uso)
-    API-->>Web: Access JWT temporal + acceso a panel /emergency
+    API-->>Web: Access JWT temporal + encrypted_dek + kek_nonce + acceso a /emergency
     User->>Web: Activa Panic Lock y revoca dispositivo robado
     Web->>API: POST /api/v1/emergency/revoke-device (credential_id, revoke_all_sessions=true)
     API->>Redis: Elimina todas las familias de Refresh Token del usuario
@@ -218,7 +219,7 @@ El backend sigue estrictamente el patrón `routes -> controllers -> services -> 
    - `rate-limit.ts`: Limitador distribuido respaldado por Redis 7 (ventanas diferenciadas para `prelogin`, `login`, `recovery`, `documents` y API general).
    - `validate.ts`: Validación de `body`, `params` y `query` contra esquemas Zod de `packages/shared` (rechaza campos desconocidos con `.strict()`).
    - `auth-jwt.ts`: Verificación de Access JWT (`jose`, EdDSA/Ed25519) y contexto de usuario (`req.auth.userId`).
-   - `error-handler.ts`: Captura centralizada que transforma errores de dominio en respuestas RFC 9457 / JSON estructurado sin filtrar *stack traces* ni secretos en producción, usando logger Pino con redacción de campos (`authorization`, `cookie`, `authKey`, `recoveryCode`).
+   - `error-handler.ts`: Captura centralizada que transforma errores de dominio en respuestas RFC 9457 / JSON estructurado sin filtrar *stack traces* ni secretos en producción, usando logger Pino con redacción de campos (`authorization`, `cookie`, `authProof`, `recoveryCode`).
 
 2. **`routes/` (Enrutamiento Declarativo):**
    - `health.routes.ts`: Liveness (`/health/live`) y Readiness (`/health/ready` verificando PG 17, Redis 7 y MinIO/R2).
@@ -231,9 +232,9 @@ El backend sigue estrictamente el patrón `routes -> controllers -> services -> 
    - Extraen parámetros validados, invocan el servicio correspondiente y mapean DTOs *ciphertext-only* con códigos HTTP precisos (`200`, `201`, `204`, `409 Conflict` en colisiones de versión, `423 Locked` en cuentas bajo bloqueo de pánico).
 
 4. **`services/` (Lógica de Negocio Pura):**
-   - `auth.service.ts`: Re-hashing de `AuthKey` con `@node-rs/argon2`, rotación de Refresh Tokens y detección de reutilización (*token family revocation*).
+   - `auth.service.ts`: Re-hashing de `AuthProof` con `@node-rs/argon2`, rotación de Refresh Tokens y detección de reutilización (*token family revocation*).
    - `webauthn.service.ts`: Registro y verificación de credenciales FIDO2 con `@simplewebauthn/server`, gestión de `sign_count` anti-clonación y retos temporales en Redis.
-   - `vault.service.ts`: Control de concurrencia optimista (`item_version`), manejo de `encrypted_vault_dek` y sincronización incremental.
+   - `vault.service.ts`: Control de concurrencia optimista (`item_version`), manejo de `encrypted_dek` y sincronización incremental.
    - `blob.service.ts`: Emisión de URLs prefirmadas hacia MinIO/R2, control de cuota (50 MB máx. por archivo) y limpieza de cargas huérfanas.
    - `emergency.service.ts`: Ejecución atómica de revocación de sesiones en Redis + PostgreSQL y emisión de eventos críticos en `audit_logs`.
 
@@ -258,12 +259,13 @@ erDiagram
     users {
         uuid id PK
         citext email UK
-        text auth_key_hash
+        text auth_verifier_hash
         bytea user_server_salt
-        bytea encrypted_vault_dek
+        bytea auth_salt
+        jsonb kdf_params
+        bytea encrypted_dek
         bytea kek_nonce
-        smallint kdf_version
-        text totp_secret_enc
+        text totp_secret_encrypted
         boolean panic_locked
         timestamptz created_at
         timestamptz updated_at
@@ -276,7 +278,7 @@ erDiagram
         bytea public_key
         bigint counter
         text device_label
-        text[] transports
+        text_array transports "text[]"
         timestamptz last_used_at
         timestamptz revoked_at
         timestamptz created_at
@@ -294,10 +296,10 @@ erDiagram
     sessions {
         uuid id PK
         uuid user_id FK
-        uuid token_family_id
+        uuid family_id
         text refresh_token_hash UK
         inet ip_address
-        text user_agent
+        text user_agent_summary
         timestamptz expires_at
         timestamptz revoked_at
         timestamptz created_at
@@ -320,12 +322,13 @@ erDiagram
     encrypted_documents {
         uuid id PK
         uuid user_id FK
+        uuid vault_item_id FK
         text object_key UK
         bytea encrypted_file_key
         bytea file_key_nonce
         bytea encrypted_metadata
         bytea metadata_nonce
-        bigint encrypted_size_bytes
+        bigint total_ciphertext_bytes
         integer chunk_count
         integer chunk_size_bytes
         text status
@@ -340,8 +343,9 @@ erDiagram
         uuid user_id FK
         text event_type
         text severity
+        text outcome
         inet ip_address
-        text user_agent
+        text user_agent_summary
         jsonb metadata_safe
         timestamptz created_at
     }
@@ -359,9 +363,9 @@ erDiagram
 
 | Módulo | Algoritmo / Estándar | Parámetros Exactos | Propósito |
 | :--- | :--- | :--- | :--- |
-| `secret-key.ts` | Base32 Crockford + Checksum | 128 bits (`PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX`) | Segundo secreto físico impreso en Emergency Kit |
-| `kdf.ts` | Argon2id (`hash-wasm` en Web Worker) | `m=65536` (64 MiB), `t=3`, `p=1`, `len=32`, sal `SHA-256(email \|\| server_salt \|\| SK)` | Derivación resistente a GPU/ASIC de `MasterKey` |
-| `hkdf.ts` | HKDF-SHA-256 (`@noble/hashes`) | Info strings diferenciados (`prisma-vault:auth-v1`, `prisma-vault:kek-v1`) | Separación criptográfica estricta `AuthKey` vs `VaultWrapKey (KEK)` |
+| `secret-key.ts` | Base32 Crockford + Checksum | 128 bits + 12-bit checksum (`PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX`, 28 chars) | Segundo secreto físico impreso en Emergency Kit |
+| `kdf.ts` | Argon2id (`hash-wasm` en Web Worker) | `m=65536` (64 MiB), `t=3`, `p=1`, `len=32`, sal `SHA-256(email \|\| server_salt \|\| SK)` | Derivación resistente a GPU/ASIC de `MasterKey` y `AuthProof` |
+| `hkdf.ts` | HKDF-SHA-256 (`@noble/hashes`) | Info strings diferenciados (`prisma-vault:v1:auth-key`, `prisma-vault:v1:vault-wrap-key`) | Separación criptográfica estricta `AuthKey` vs `VaultWrapKey (KEK)` |
 | `envelope.ts` | XChaCha20-Poly1305 (`@noble/ciphers`) | Clave 256-bit, Nonce 192-bit aleatorio por operación | Envoltura de `Vault DEK` y `FileKey` |
 | `aead.ts` | XChaCha20-Poly1305 (`@noble/ciphers`) | `AAD = user_id \|\| vault_id \|\| item_id \|\| item_version \|\| schema_version` | Cifrado autenticado de `vault_items` |
 | `chunks.ts` | XChaCha20-Poly1305 por bloque | Chunks de `1 MiB`, `AAD = file_id \|\| chunk_index \|\| is_final_chunk` | Streaming cifrado de documentos hasta 50 MB |

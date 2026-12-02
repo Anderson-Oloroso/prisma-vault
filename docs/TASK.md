@@ -55,19 +55,19 @@
 **Objetivo:** Construir el motor criptográfico puro verificado con KATs, la API ESM completa con colección Bruno reproducible y la interfaz web funcional capaz de registrar, emitir Hoja de Emergencia, desbloquear en navegador limpio, gestionar ítems y subir/descargar documentos de hasta 50 MB por chunks.
 
 ### 1.1 Motor Criptográfico Cliente (`packages/crypto`)
-- [ ] Implementar `secret-key.ts`: generador CSPRNG de 128 bits en Base32 Crockford `PV1-XXXXXX-XXXXXX-XXXXXX-XXXXXX` con dígito de verificación y parser tolerante a guiones/espacios.
-- [ ] Implementar `kdf.ts`: derivación `Argon2id` vía `hash-wasm` (`64 MiB`, `t=3`, `p=1`, `32 bytes`) usando sal `SHA-256(normalized_email || user_server_salt || SK)`.
-- [ ] Implementar `hkdf.ts`: derivación `HKDF-SHA-256` (`@noble/hashes`) con dominios separados para `AuthKey` y `VaultWrapKey (KEK)`.
+- [ ] Implementar `secret-key.ts`: generador CSPRNG de 128 bits + checksum de 12 bits en Base32 Crockford `PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX` (28 símbolos) y parser tolerante a guiones/espacios.
+- [ ] Implementar `kdf.ts`: derivación `Argon2id` vía `hash-wasm` (`64 MiB`, `t=3`, `p=1`, `32 bytes`) usando sal `SHA-256(normalized_email || user_server_salt || SK)`, más derivación cliente `AuthProof = Argon2id(AuthKey, auth_salt)`.
+- [ ] Implementar `hkdf.ts`: derivación `HKDF-SHA-256` (`@noble/hashes`) con dominios separados `"prisma-vault:v1:auth-key"` (`AuthKey`) y `"prisma-vault:v1:vault-wrap-key"` (`VaultWrapKey / KEK`).
 - [ ] Implementar `envelope.ts` y `aead.ts`: envoltura/desenvoltura de `Vault DEK` (256 bits) y `FileKey` (256 bits) más cifrado/descifrado `XChaCha20-Poly1305` (`@noble/ciphers`) con validación estricta de `AAD = user_id || vault_id || item_id || item_version || schema_version`.
 - [ ] Implementar `chunks.ts`: segmentación y cifrado/descifrado por bloques de **1 MiB** con `AAD = file_id || chunk_index || is_final_chunk`.
 - [ ] Implementar `zeroize.ts`: limpieza determinista `Uint8Array.fill(0)` y utilidades seguras para buffers temporales.
 - [ ] Implementar `packages/crypto/tests/kat.test.ts` cubriendo vectores oficiales (*Known Answer Tests*) de **RFC 9106** (Argon2id), **RFC 5869** (HKDF-SHA-256) y **draft-irtf-cfrg-xchacha** (XChaCha20-Poly1305), más pruebas de rechazo ante manipulación de 1 bit en `AAD` o truncamiento de chunks.
 
 ### 1.2 Backend API ESM (`apps/api`) y Colección `bruno/`
-- [ ] Configurar `config/env.ts` (Zod estricto que aborta el arranque ante variables faltantes) y `config/logger.ts` (Pino con `redact` para headers, cookies, `authKey` y tokens).
+- [ ] Configurar `config/env.ts` (Zod estricto que aborta el arranque ante variables faltantes) y `config/logger.ts` (Pino con `redact` para headers, cookies, `authProof`, `recoveryCode` y tokens).
 - [ ] Implementar `middleware/`: `error-handler.ts`, `validate.ts`, `auth-jwt.ts` (`jose` EdDSA/Ed25519), `security-headers.ts`.
 - [ ] Implementar `repositories/` para PostgreSQL 17 (Prisma con contexto RLS) y Redis 7.
-- [ ] Implementar `services/auth.service.ts`: registro Dual-Secret, re-hash de `AuthKey` con `@node-rs/argon2`, emisión de Access JWT (10 min) y Refresh Token rotatorio con *token family revocation* en Redis.
+- [ ] Implementar `services/auth.service.ts`: registro Dual-Secret, re-hash de `AuthProof` con `@node-rs/argon2` (`auth_verifier_hash`), emisión de Access JWT (10 min) y Refresh Token rotatorio con *token family revocation* en Redis.
 - [ ] Implementar `services/webauthn.service.ts` (`@simplewebauthn/server`): registro y verificación FIDO2, además de soporte TOTP opcional (`otpauth`) y consumo atómico de `recovery_codes`.
 - [ ] Implementar `services/vault.service.ts`: CRUD de `vault_items` con control optimista `item_version` (`409 Conflict` ante desfase) y `soft delete`.
 - [ ] Implementar `services/blob.service.ts`: emisión de URLs prefirmadas hacia MinIO/R2, validación de tamaño máximo 50 MB y cierre de carga multiparte en `encrypted_documents`.
@@ -94,7 +94,7 @@
   pnpm --filter @prisma-vault/crypto test
   pnpm --filter @prisma-vault/api test
   pnpm --filter @prisma-vault/web build
-  npx @usebruno/cli run bruno --env local -r
+  (cd bruno && npx @usebruno/cli run --env local -r)
   ```
 
 ---
@@ -106,7 +106,7 @@
 ### 2.1 Endurecimiento HTTP, CSP y Rate-Limiting
 - [ ] Configurar `middleware/rate-limit.ts` respaldado por Redis 7 con límites estrictos por IP y por cuenta normalizada en `/auth/prelogin`, `/auth/login`, `/auth/recovery` y `/documents/init-upload`.
 - [ ] Implementar `middleware/csrf-origin.ts` validando estrictamente `Origin`/`Referer` + política `SameSite=Strict; Secure; HttpOnly` en cookies de refresh.
-- [ ] Configurar **Content-Security-Policy (CSP)** estricta en `apps/api` y cabeceras de producción (`default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'` solo si `hash-wasm` lo exige o compilación compatible sin `unsafe-inline`, `connect-src 'self' <R2_ENDPOINT>`, `frame-ancestors 'none'`).
+- [ ] Configurar **Content-Security-Policy (CSP)** estricta en el servidor estático de `apps/web` / Traefik / Cloudflare (para la SPA y el Web Worker) y cabeceras de seguridad en `apps/api` (`default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'`, `connect-src 'self' <API_ORIGIN> <R2_ENDPOINT>`, `frame-ancestors 'none'`).
 - [ ] Validar redacción completa en Pino (`logger.ts`) frente a cuerpos malformados o headers de autorización.
 
 ### 2.2 WebAuthn Multi-Llave y Protocolo de Emergencia (`/emergency`)
@@ -126,7 +126,7 @@
 - **Comandos de verificación:**
   ```bash
   pnpm --filter @prisma-vault/api test:security
-  npx @usebruno/cli run bruno/emergency --env local
+  (cd bruno && npx @usebruno/cli run emergency --env local)
   pnpm audit --audit-level=high
   ```
 

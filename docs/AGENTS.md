@@ -20,7 +20,9 @@ Cualquier agente que opere sobre `prisma-vault` debe respetar de forma literal e
 | `database/` | `database/ddl/`, `database/dml/`, `database/dql/` sobre PostgreSQL 17, Redis 7, MinIO / Cloudflare R2 | SQL separado por responsabilidad antes de codificar repositorios o migraciones Prisma. |
 | `bruno/` | Colecciones HTTP versionadas para `apps/api` | Todo endpoint nuevo o modificado debe tener petición verificable en `bruno/`. |
 | `e2e/` | Pruebas Playwright | Incluye flujo obligatorio de recuperación de bóveda en navegador limpio. |
-| `infra/docker/` | Dockerfiles, `docker-compose.yml`, configuración Dokploy, Traefik, Cloudflare y scripts de backup cifrados con `age` | Reproducibilidad total local y en producción sin exponer puertos internos ni `.env`. |
+| `infra/docker/` | Dockerfiles, `docker-compose.yml` y `docker-compose.prod.yml` | Reproducibilidad total local y en producción (Dokploy + Traefik + Cloudflare) sin exponer puertos internos ni `.env`. |
+| `infra/backups/` | Scripts `backup-pg.sh` (`pg_dump` + `age` hacia R2) y `restore-verify.sh` | Respaldos off-site cifrados asimétricamente; llave privada `age` siempre offline. |
+| `docs/` | Los 8 documentos maestros de planificación, arquitectura, seguridad, ADRs y gobernanza | Fuente canónica de verdad arquitectónica antes de escribir código. |
 
 ---
 
@@ -33,7 +35,7 @@ Los 14 agentes especialistas mapeados desde `graphify-catalogo` cubren ciclo de 
 | Agente (`slug`) | Rol en Prisma Vault | Modelo Ideal `ROCAV-L` | Equivalente Subagente | Alcance Principal en Monorepo |
 |---|---|---|---|---|
 | `engineering-lifecycle-lead` | Orquestador técnico de punta a punta; valida coherencia entre fases, handoffs y Contrato Técnico Único. | `Gemini 4 Carbon` / `Claude Opus 5.5` / `GPT-5.4 Pro` | `pro` | Todo el monorepo (gobierno, ADRs, resolución de bloqueos) |
-| `project-delivery-lead` | Desglosa especificaciones (`requirements/`), hitos, criterios de aceptación y secuencia de entrega. | `Gemini 4 Neon` / `Claude Sonnet 5.5` / `GPT-5.3-Codex` | `inherit` | `requirements/`, `docs/`, planificación de sprints y ramas |
+| `project-delivery-lead` | Desglosa especificaciones (`docs/IA_CONTENT.md`, `docs/TASK.md`), hitos, criterios de aceptación y secuencia de entrega. | `Gemini 4 Neon` / `Claude Sonnet 5.5` / `GPT-5.3-Codex` | `inherit` | `docs/`, `packages/shared/`, planificación de fases y ramas |
 | `security-auditor` | Auditoría criptográfica de alto criterio, revisión del modelo de amenazas Zero-Knowledge y aislamiento `packages/crypto`. | `Gemini 4 Carbon` / `Claude Opus 5.5` / `GPT-5.4 Pro` | `pro` | `packages/crypto`, `apps/web` (Worker), `apps/api` |
 | `security-audit-expert` | Análisis profundo de superficie de ataque, abuso de API, hardening de TLS/Traefik/Cloudflare y backups `age`. | `Gemini 4 Carbon` / `Claude Opus 5.5` / `GPT-5.4 Pro` | `pro` | `apps/api`, `infra/docker/`, superficie web/red |
 | `app-security-auditor` | Verificación aplicativa: Zod en frontera, JWT/sesiones, CORS, `express-rate-limit`, CSP y redacción en Pino. | `Gemini 4 Neon` / `Claude Sonnet 5.5` / `GPT-5.3-Codex` | `inherit` | `apps/api`, `apps/web`, `packages/shared` |
@@ -44,7 +46,7 @@ Los 14 agentes especialistas mapeados desde `graphify-catalogo` cubren ciclo de 
 | `code-reviewer` | Revisión estática de PRs/commits: TypeScript estricto, capas ESM, `no-restricted-imports`, duplicidad y deuda técnica. | `Gemini 4 Neon` / `Claude Sonnet 5.5` / `GPT-5.3-Codex` | `inherit` | Diffs completos del monorepo |
 | `dokploy-cloud-ops` | Orquestación de `infra/docker/`, despliegue en Dokploy, routing Traefik, DNS/WAF Cloudflare y rotación/backups `age`. | `Gemini 4 Neon` / `Claude Sonnet 5.5` / `GPT-5.3-Codex` | `inherit` | `infra/docker/`, `.github/workflows/`, Dokploy |
 | `deploy-preflight-checker` | Verificación determinista previa al despliegue: `.env.example`, secretos (Gitleaks), healthchecks, migraciones y tags SemVer. | `Gemini 3.5 Flash-Lite` / `GPT-5.4 Nano` | `flash_lite` | `.env.example`, `infra/docker/`, `package.json`, CI |
-| `editorial-diagram-architect` | Producción de diagramas técnicos (arquitectura Zero-Knowledge, flujo KEK/DEK, ERD y secuencias de chunking) y documentación visual. | `Gemini 4 Hydrogen` / `Gemini 3.8 Flash` / `Claude Haiku 5.5` | `flash` | `docs/`, `diagram/`, `README.md` |
+| `editorial-diagram-architect` | Producción de diagramas técnicos (arquitectura Zero-Knowledge, flujo KEK/DEK, ERD y secuencias de chunking) y documentación visual. | `Gemini 4 Hydrogen` / `Gemini 3.8 Flash` / `Claude Haiku 5.5` | `flash` | `docs/`, `README.md` |
 | `codebase-scout` | Mapeo rápido del monorepo, consultas en `graphify` (`graphify-out/graph.json`), rastreo de símbolos y detección de dependencias cruzadas. | `Gemini 4 Hydrogen` / `Gemini 3.8 Flash` / `Claude Haiku 5.5` | `flash` | Todo el monorepo (solo lectura y análisis) |
 
 ### 2.2 Declaración Explícita de Brecha y Agente Ad-Hoc (`zk-crypto-architect`)
@@ -55,8 +57,8 @@ Los 14 agentes especialistas mapeados desde `graphify-catalogo` cubren ciclo de 
   - **Modelo Ideal `ROCAV-L`:** `Gemini 4 Carbon` / `Claude Opus 5.5` / `GPT-5.4 Pro` (`o3` como apoyo en verificación matemática/protocolar) → **Equivalente subagente: `pro`**.
   - **Competencias obligatorias:**
     1. Implementación y auditoría de **Argon2id** vía `hash-wasm` (parámetros calibrados de memoria/iteraciones/paralelismo y manejo de *salt*).
-    2. Derivación jerárquica con **HKDF-SHA-256** (`@noble/hashes`) con `info` de separación de dominio estricta (`KEK`, subclave de autenticación/metadatos, etc.).
-    3. Cifrado autenticado **XChaCha20-Poly1305** (`@noble/ciphers`) con nonces aleatorios de 24 bytes (CSPRNG), **AAD** vinculando `vaultId`/`itemId`/`chunkIndex`/`isFinal` y envoltura **KEK/DEK**.
+    2. Derivación jerárquica con **HKDF-SHA-256** (`@noble/hashes`) con etiquetas disjuntas `"prisma-vault:v1:auth-key"` (`AuthKey` -> `AuthProof`) y `"prisma-vault:v1:vault-wrap-key"` (`VaultWrapKey / KEK`).
+    3. Cifrado autenticado **XChaCha20-Poly1305** (`@noble/ciphers`) con nonces aleatorios de 24 bytes (CSPRNG), **AAD** vinculando `user_id`/`vault_id`/`item_id`/`item_version`/`schema_version` en ítems y `file_id`/`chunk_index`/`is_final_chunk` en chunks, más envoltura **VaultWrapKey -> Vault DEK -> FileKey**.
     4. Particionado determinista en **chunks de 1 MiB (`1048576` bytes)** para streaming sin desbordar RAM del navegador y **zeroización garantizada** (`zeroize()` en bloques `finally`).
     5. Diseño de vectores KAT contra **RFC 9106** (Argon2id), **RFC 5869** (HKDF) y casos límite de XChaCha20-Poly1305.
 
@@ -72,12 +74,12 @@ Los 14 agentes especialistas mapeados desde `graphify-catalogo` cubren ciclo de 
 - **Never Do:** Aprobar entregas sin verificación real ejecutada; permitir que `apps/api` toque datos en claro del usuario o importe `@prisma-vault/crypto`.
 
 #### `project-delivery-lead` (`inherit`)
-- **Always Do:** Redactar requisitos en `requirements/` y criterios de aceptación verificables antes de abrir ramas `feature/*`; dividir tareas en entregas atómicas compatibles con GitFlow Superatómico.
+- **Always Do:** Mantener especificación y criterios de aceptación verificables en `docs/IA_CONTENT.md` y `docs/TASK.md` antes de abrir ramas `feature/*`; dividir tareas en entregas atómicas compatibles con GitFlow Superatómico.
 - **Ask First:** Re-priorizar alcance de un release en curso o posponer requisitos de seguridad/recuperación de bóveda.
 - **Never Do:** Crear épicas ambiguas sin definición de esquema de datos o sin criterio de prueba en Vitest/Bruno/Playwright.
 
 #### `editorial-diagram-architect` (`flash`)
-- **Always Do:** Documentar flujos E2EE (derivación Argon2id → HKDF → KEK/DEK → chunks 1 MiB → R2/MinIO), ERDs y topología de despliegue en Mermaid válido y claro dentro de `docs/` y `diagram/`.
+- **Always Do:** Documentar flujos E2EE (derivación Argon2id → HKDF → KEK/DEK → chunks 1 MiB → R2/MinIO), ERDs y topología de despliegue en Mermaid válido y claro dentro de `docs/` y `README.md`.
 - **Ask First:** Modificar contratos públicos en `README.md` cuando impliquen cambios de UX o promesas de seguridad hacia usuarios finales.
 - **Never Do:** Incluir secretos reales, dominios internos privados de producción no públicos o diagramas desactualizados respecto al código en `packages/crypto` y `database/`.
 
@@ -115,7 +117,7 @@ Los 14 agentes especialistas mapeados desde `graphify-catalogo` cubren ciclo de 
 ### 3.3 Ingeniería de Datos, Backend, Frontend y Calidad
 
 #### `db-performance-engineer` (`pro`)
-- **Always Do:** Mantener scripts separados en `database/ddl/`, `database/dml/` y `database/dql/` para PostgreSQL 17 antes de sincronizar Prisma; diseñar índices compuestos para consultas por `vault_id`/`owner_id`, TTLs en Redis 7 y ciclos de limpieza de objetos huérfanos en MinIO/R2.
+- **Always Do:** Mantener scripts separados en `database/ddl/`, `database/dml/` y `database/dql/` para PostgreSQL 17 antes de sincronizar Prisma; diseñar índices compuestos para consultas por `user_id`/`vault_id`, TTLs en Redis 7 y ciclos de limpieza de objetos huérfanos en MinIO/R2.
 - **Ask First:** Destructivos en esquema (drop de columnas/tablas), cambios en particionamiento o políticas de retención de blobs cifrados.
 - **Never Do:** Almacenar secretos en claro en PostgreSQL/Redis, ejecutar migraciones sin respaldo previo verificado o dejar queries N+1 en repositorios Prisma.
 
@@ -162,7 +164,7 @@ El flujo entre agentes sigue una cadena de custodia estricta para proteger el mo
 ```text
 [1. Spec & Datos]
   project-delivery-lead + db-performance-engineer
-        │  (requirements/, database/{ddl,dml,dql}, diagram/)
+        │  (docs/, database/{ddl,dml,dql})
         ▼
 [2. Contratos & Criptografía]
   zk-crypto-architect + app-security-auditor + fullstack-web-engineer
