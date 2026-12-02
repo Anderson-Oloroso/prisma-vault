@@ -14,7 +14,9 @@ import { EmergencyKitModal } from '../auth/EmergencyKitModal';
 export function EmergencyPage() {
   const { accessToken, user, triggerPanicLock, rotateVaultKeys } = useVaultSession();
   const [sessions, setSessions] = React.useState<ActiveSessionDto[]>([]);
-  const [keys, setKeys] = React.useState(() => apiClient.getDemoWebauthnKeys());
+  const [keys, setKeys] = React.useState(() =>
+    getApiMode() === 'demo' ? apiClient.getDemoWebauthnKeys() : []
+  );
   const [newMasterPassword, setNewMasterPassword] = React.useState('');
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [rotatedKit, setRotatedKit] = React.useState<EmergencyKitPayload | null>(null);

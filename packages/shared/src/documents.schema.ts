@@ -4,6 +4,7 @@ import { base64String } from './auth.schema.js';
 
 export const initDocumentUploadRequestSchema = z
   .object({
+    id: z.string().uuid().optional(),
     vaultItemId: z.string().uuid().nullable().optional(),
     totalCiphertextBytes: z
       .number()

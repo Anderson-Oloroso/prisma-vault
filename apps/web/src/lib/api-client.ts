@@ -565,6 +565,7 @@ export const apiClient = {
         method: 'POST',
         accessToken,
         body: JSON.stringify({
+          id: input.fileId,
           totalCiphertextBytes: input.totalCiphertextBytes,
           chunkCount: input.chunks.length,
           chunkSizeBytes: 1_048_576,
