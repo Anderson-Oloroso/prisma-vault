@@ -9,7 +9,8 @@ export function getRedisClient(): Redis {
     redisInstance = new Redis(env.REDIS_URL, {
       maxRetriesPerRequest: 2,
       enableReadyCheck: true,
-      lazyConnect: true
+      lazyConnect: true,
+      ...(env.REDIS_URL.startsWith('rediss://') ? { tls: {} } : {})
     });
   }
   return redisInstance;

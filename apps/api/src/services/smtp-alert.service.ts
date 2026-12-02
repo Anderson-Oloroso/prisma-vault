@@ -20,6 +20,32 @@ function sendRawSmtpCommand(socket: net.Socket, command: string): Promise<string
   });
 }
 
+async function sendViaResendHttps(input: {
+  apiKey: string;
+  from: string;
+  toEmail: string;
+  subject: string;
+  bodyText: string;
+}): Promise<void> {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      from: input.from,
+      to: [input.toEmail],
+      subject: input.subject,
+      text: input.bodyText
+    })
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Resend HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+}
+
 export async function sendOperationalAlertEmail(input: {
   toEmail: string;
   subject: string;
@@ -29,6 +55,22 @@ export async function sendOperationalAlertEmail(input: {
     return;
   }
   const env = getEnv();
+
+  if (env.RESEND_API_KEY) {
+    try {
+      await sendViaResendHttps({
+        apiKey: env.RESEND_API_KEY,
+        from: env.SMTP_FROM,
+        toEmail: input.toEmail,
+        subject: input.subject,
+        bodyText: input.bodyText
+      });
+    } catch (err) {
+      logger.warn({ err, toEmail: input.toEmail }, 'Best-effort Resend HTTPS security alert failed');
+    }
+    return;
+  }
+
   const socket = net.createConnection({ host: env.SMTP_HOST, port: env.SMTP_PORT });
   socket.setTimeout(2500);
   try {
