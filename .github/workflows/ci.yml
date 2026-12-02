@@ -45,6 +45,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @prisma-vault/shared build
+      - run: pnpm --filter @prisma-vault/crypto build
+      - run: pnpm --filter @prisma-vault/api exec prisma generate
       - run: pnpm lint
       - run: pnpm -r typecheck
 
@@ -61,6 +64,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @prisma-vault/shared build
+      - run: pnpm --filter @prisma-vault/api exec prisma generate
       - run: pnpm --filter @prisma-vault/crypto test
       - run: pnpm --filter @prisma-vault/api test
 
