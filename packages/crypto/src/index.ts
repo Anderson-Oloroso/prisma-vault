@@ -5,3 +5,5 @@ export * from './kdf.js';
 export * from './aead.js';
 export * from './envelope.js';
 export * from './chunks.js';
+export * from './recovery-key.js';
+export * from './asymmetric-grant.js';

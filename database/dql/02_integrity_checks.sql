@@ -10,7 +10,8 @@ WHERE relname IN (
     'recovery_codes',
     'sessions',
     'vault_items',
-    'encrypted_documents'
+    'encrypted_documents',
+    'trusted_emergency_grants'
 )
 ORDER BY relname;
 

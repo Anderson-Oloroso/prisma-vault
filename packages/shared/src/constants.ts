@@ -20,8 +20,23 @@ export const KDF_DEFAULTS = {
 
 export const HKDF_INFO = {
   AUTH_KEY: 'prisma-vault:v1:auth-key',
-  VAULT_WRAP_KEY: 'prisma-vault:v1:vault-wrap-key'
+  VAULT_WRAP_KEY: 'prisma-vault:v1:vault-wrap-key',
+  RECOVERY_AUTH_KEY: 'prisma-vault:v1:recovery-auth-key',
+  RECOVERY_WRAP_KEY: 'prisma-vault:v1:recovery-wrap-key',
+  TRUSTED_GRANT_WRAP_KEY: 'prisma-vault:v1:trusted-grant-wrap-key'
 } as const;
+
+export const TRUSTED_WAIT_HOURS = [48, 168, 336] as const;
+export type TrustedWaitHours = (typeof TRUSTED_WAIT_HOURS)[number];
+
+export const TRUSTED_GRANT_STATUSES = [
+  'ACTIVE',
+  'WAITING',
+  'REJECTED',
+  'APPROVED_TIMEOUT',
+  'REVOKED'
+] as const;
+export type TrustedGrantStatus = (typeof TRUSTED_GRANT_STATUSES)[number];
 
 export const AEAD_CONSTANTS = {
   NONCE_BYTES: 24,

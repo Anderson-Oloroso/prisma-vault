@@ -30,3 +30,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_user_created
 CREATE INDEX IF NOT EXISTS idx_audit_logs_severity_created
     ON audit_logs (severity, created_at DESC)
     WHERE severity IN ('WARN', 'CRITICAL');
+
+CREATE INDEX IF NOT EXISTS idx_trusted_grants_owner
+    ON trusted_emergency_grants (owner_user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_trusted_grants_contact
+    ON trusted_emergency_grants (contact_user_id, status, unlock_at);
