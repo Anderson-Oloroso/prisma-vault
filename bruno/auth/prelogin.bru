@@ -1,0 +1,21 @@
+meta {
+  name: Auth Prelogin
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/prelogin
+  body: json
+  auth: none
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+body:json {
+  {
+    "email": "demo@prisma-vault.local"
+  }
+}

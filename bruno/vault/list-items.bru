@@ -1,0 +1,15 @@
+meta {
+  name: Vault List Items
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/vault/items
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}

@@ -64,15 +64,15 @@
 - [x] Implementar `packages/crypto/tests/kat.test.ts` cubriendo vectores oficiales (*Known Answer Tests*) de **RFC 9106** (Argon2id), **RFC 5869** (HKDF-SHA-256) y **draft-irtf-cfrg-xchacha** (XChaCha20-Poly1305), más pruebas de rechazo ante manipulación de 1 bit en `AAD` o truncamiento de chunks.
 
 ### 1.2 Backend API ESM (`apps/api`) y Colección `bruno/`
-- [ ] Configurar `config/env.ts` (Zod estricto que aborta el arranque ante variables faltantes) y `config/logger.ts` (Pino con `redact` para headers, cookies, `authProof`, `recoveryCode` y tokens).
-- [ ] Implementar `middleware/`: `error-handler.ts`, `validate.ts`, `auth-jwt.ts` (`jose` EdDSA/Ed25519), `security-headers.ts`.
-- [ ] Implementar `repositories/` para PostgreSQL 17 (Prisma con contexto RLS) y Redis 7.
-- [ ] Implementar `services/auth.service.ts`: registro Dual-Secret, re-hash de `AuthProof` con `@node-rs/argon2` (`auth_verifier_hash`), emisión de Access JWT (10 min) y Refresh Token rotatorio con *token family revocation* en Redis.
-- [ ] Implementar `services/webauthn.service.ts` (`@simplewebauthn/server`): registro y verificación FIDO2, además de soporte TOTP opcional (`otpauth`) y consumo atómico de `recovery_codes`.
-- [ ] Implementar `services/vault.service.ts`: CRUD de `vault_items` con control optimista `item_version` (`409 Conflict` ante desfase) y `soft delete`.
-- [ ] Implementar `services/blob.service.ts`: emisión de URLs prefirmadas hacia MinIO/R2, validación de tamaño máximo 50 MB y cierre de carga multiparte en `encrypted_documents`.
-- [ ] Conectar `controllers/` y `routes/` (`auth`, `vault`, `documents`, `health`) y validar arranque en `server.ts`.
-- [ ] Crear colección HTTP versionada en `bruno/` (`health/`, `auth/`, `vault/`, `documents/`, `emergency/`) con scripts de aserción y entornos `local.bru`.
+- [x] Configurar `config/env.ts` (Zod estricto que aborta el arranque ante variables faltantes) y `config/logger.ts` (Pino con `redact` para headers, cookies, `authProof`, `recoveryCode` y tokens).
+- [x] Implementar `middleware/`: `error-handler.ts`, `validate.ts`, `auth-jwt.ts` (`jose` EdDSA/Ed25519), `security-headers.ts`.
+- [x] Implementar `repositories/` para PostgreSQL 17 (Prisma con contexto RLS) y Redis 7.
+- [x] Implementar `services/auth.service.ts`: registro Dual-Secret, re-hash de `AuthProof` con `@node-rs/argon2` (`auth_verifier_hash`), emisión de Access JWT (10 min) y Refresh Token rotatorio con *token family revocation* en Redis.
+- [x] Implementar `services/webauthn.service.ts` (`@simplewebauthn/server`): registro y verificación FIDO2, además de soporte TOTP opcional (`otpauth`) y consumo atómico de `recovery_codes`.
+- [x] Implementar `services/vault.service.ts`: CRUD de `vault_items` con control optimista `item_version` (`409 Conflict` ante desfase) y `soft delete`.
+- [x] Implementar `services/blob.service.ts`: emisión de URLs prefirmadas hacia MinIO/R2, validación de tamaño máximo 50 MB y cierre de carga multiparte en `encrypted_documents`.
+- [x] Conectar `controllers/` y `routes/` (`auth`, `vault`, `documents`, `health`) y validar arranque en `server.ts`.
+- [x] Crear colección HTTP versionada en `bruno/` (`health/`, `auth/`, `vault/`, `documents/`, `emergency/`) con scripts de aserción y entornos `local.bru`.
 
 ### 1.3 Frontend Web (`apps/web`) y Web Worker
 - [ ] Configurar React 19 + Vite 6 + TypeScript 5.7 + Tailwind CSS v4 + `shadcn/ui` con soporte **bitema** (Light/Dark) y diseño **Mobile-First** accesible (WCAG AA).
