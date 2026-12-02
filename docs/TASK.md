@@ -10,12 +10,12 @@
 **Objetivo:** Establecer el esqueleto del monorepo pnpm 10, reglas anti-fugas, infraestructura local reproducible y esquema relacional PostgreSQL 17 completo antes de escribir endpoints o componentes React.
 
 ### 0.1 Repositorio, GitFlow y Gobernanza
-- [ ] Inicializar repositorio `prisma-vault` con rama `main` protegida y rama `develop` como base de integración (`ADR-008`).
-- [ ] Configurar `pnpm-workspace.yaml` (pnpm 10), `package.json` raíz, `tsconfig.base.json` estricto (`strict: true`, `noUncheckedIndexedAccess: true`, ESM `NodeNext`) y ESLint 9 flat config.
-- [ ] Agregar regla ESLint `no-restricted-imports` en `apps/api` prohibiendo importar `@prisma-vault/crypto` (`ADR-005`).
-- [ ] Configurar `.gitignore` estricto bloqueando `.env*` (excepto `.env.example`), `*.pem`, `*.key`, `backups/`, `*.age`, `dist/`, `coverage/` y artefactos temporales.
-- [ ] Redactar `.env.example` completo con variables documentadas y vacías de secretos reales (PG, Redis, MinIO/R2, JWT Ed25519 paths/PEM placeholders, WebAuthn RP ID/Origin, CORS Origin).
-- [ ] Configurar `.github/workflows/ci.yml` con jobs iniciales: `gitleaks`, `pnpm audit --audit-level=high`, `lint`, `typecheck`.
+- [x] Inicializar repositorio `prisma-vault` con rama `main` protegida y rama `develop` como base de integración (`ADR-008`).
+- [x] Configurar `pnpm-workspace.yaml` (pnpm 10), `package.json` raíz, `tsconfig.base.json` estricto (`strict: true`, `noUncheckedIndexedAccess: true`, ESM `NodeNext`) y ESLint 9 flat config.
+- [x] Agregar regla ESLint `no-restricted-imports` en `apps/api` prohibiendo importar `@prisma-vault/crypto` (`ADR-005`).
+- [x] Configurar `.gitignore` estricto bloqueando `.env*` (excepto `.env.example`), `*.pem`, `*.key`, `backups/`, `*.age`, `dist/`, `coverage/` y artefactos temporales.
+- [x] Redactar `.env.example` completo con variables documentadas y vacías de secretos reales (PG, Redis, MinIO/R2, JWT Ed25519 paths/PEM placeholders, WebAuthn RP ID/Origin, CORS Origin).
+- [x] Configurar `.github/workflows/ci.yml` con jobs iniciales: `gitleaks`, `pnpm audit --audit-level=high`, `lint`, `typecheck`.
 
 ### 0.2 Infraestructura Local Reproducible (`infra/docker/`)
 - [ ] Crear `infra/docker/docker-compose.yml` con servicios aislados y healthchecks:
