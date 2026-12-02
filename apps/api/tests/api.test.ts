@@ -73,6 +73,33 @@ describe('Prisma Vault API — Contract & Security Boundary Tests', () => {
     expect((res.body as { code: string }).code).toBe('CSRF_ORIGIN_MISMATCH');
   });
 
+  it('allows trusted same-site mutations with allowed Origin and blocks untrusted same-site', async () => {
+    const app = createApp();
+
+    const allowedRes = await request(app)
+      .post('/api/v1/auth/prelogin')
+      .set('Sec-Fetch-Site', 'same-site')
+      .set('Origin', 'http://localhost:5173')
+      .send({ email: 'not-an-email' });
+    expect(allowedRes.status).toBe(422);
+    expect((allowedRes.body as { code: string }).code).toBe('VALIDATION_ERROR');
+
+    const missingOriginRes = await request(app)
+      .post('/api/v1/auth/prelogin')
+      .set('Sec-Fetch-Site', 'same-site')
+      .send({ email: 'henrik@example.com' });
+    expect(missingOriginRes.status).toBe(403);
+    expect((missingOriginRes.body as { code: string }).code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const untrustedOriginRes = await request(app)
+      .post('/api/v1/auth/prelogin')
+      .set('Sec-Fetch-Site', 'same-site')
+      .set('Origin', 'https://evil.localhost')
+      .send({ email: 'henrik@example.com' });
+    expect(untrustedOriginRes.status).toBe(403);
+    expect((untrustedOriginRes.body as { code: string }).code).toBe('CSRF_ORIGIN_MISMATCH');
+  });
+
   it('enforces strict Zod boundary validation (422) and rejects unknown fields', async () => {
     const app = createApp();
     const res = await request(app)

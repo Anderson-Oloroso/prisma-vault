@@ -66,7 +66,7 @@ export async function initDocumentUpload(userId: string, payload: InitDocumentUp
     throw new AppError(413, ERROR_CODES.DOCUMENT_TOO_LARGE, 'Document exceeds 50 MiB limit');
   }
 
-  const fileId = crypto.randomUUID();
+  const fileId = payload.id ?? crypto.randomUUID();
   const objectKey = `vault/${userId}/${fileId}.enc`;
   const s3 = getS3Client();
 
