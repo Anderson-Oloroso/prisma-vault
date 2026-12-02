@@ -121,7 +121,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Consecuencias:**
   - **Positivas:** Aislamiento por Row-Level Security (RLS), triggers de inmutabilidad en `audit_logs`, descargas y subidas paralelas de chunks de 1 MiB directo contra R2/MinIO sin saturar el API Node.js, y paridad fiel entre entorno local Docker y producción.
   - **Negativas / Riesgos:** Dos superficies de respaldo a coordinar (PostgreSQL + objetos R2) y necesidad de mantener sincronizados `database/ddl/` con `prisma/schema.prisma`.
-  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site. *(Nota de implementación: se fija `@prisma/client` / `prisma` en `6.19.x` por estabilidad directa con PostgreSQL `citext`/RLS sin requerir adaptadores experimentales de driver, y `zod >= 4.6.6` alineado con `STACK_TECH.md`).*
+  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site. *(Nota de implementación: se fija `@prisma/client` / `prisma` en `6.19.x` por estabilidad directa con PostgreSQL `citext`/RLS sin requerir adaptadores experimentales de driver, y `zod >= 4.6.6` alineado con `STACK_TECH.md`. Además, para mantener `pnpm audit --audit-level=low` en 0 vulnerabilidades, se actualiza `vitest` a `^5.1.2` y se fijan `pnpm.overrides` en `package.json` raíz para `deepmerge-ts >= 8.0.2` y `effect >= 3.22.1 < 4.0.0` usados por `@prisma/config`).*
 
 ---
 
