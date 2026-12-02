@@ -11,6 +11,15 @@ export interface CreateUserInput {
   encryptedDek: Buffer;
   kekNonce: Buffer;
   recoveryCodeHashes: string[];
+  recoveryKdfSalt?: Buffer;
+  recoveryAuthSalt?: Buffer;
+  recoveryVerifierHash?: string;
+  recoveryEncryptedDek?: Buffer;
+  recoveryKekNonce?: Buffer;
+  recoveryKeyVersion?: number;
+  publicKeyX25519?: Buffer;
+  encryptedPrivateKeyX25519?: Buffer;
+  privateKeyNonce?: Buffer;
 }
 
 export async function findUserByEmail(email: string) {
@@ -50,7 +59,20 @@ export async function createUserWithRecoveryCodes(input: CreateUserInput) {
         authSalt: toPrismaBytes(input.authSalt),
         kdfParams: input.kdfParams,
         encryptedDek: toPrismaBytes(input.encryptedDek),
-        kekNonce: toPrismaBytes(input.kekNonce)
+        kekNonce: toPrismaBytes(input.kekNonce),
+        ...(input.recoveryKdfSalt ? { recoveryKdfSalt: toPrismaBytes(input.recoveryKdfSalt) } : {}),
+        ...(input.recoveryAuthSalt ? { recoveryAuthSalt: toPrismaBytes(input.recoveryAuthSalt) } : {}),
+        ...(input.recoveryVerifierHash ? { recoveryVerifierHash: input.recoveryVerifierHash } : {}),
+        ...(input.recoveryEncryptedDek
+          ? { recoveryEncryptedDek: toPrismaBytes(input.recoveryEncryptedDek) }
+          : {}),
+        ...(input.recoveryKekNonce ? { recoveryKekNonce: toPrismaBytes(input.recoveryKekNonce) } : {}),
+        recoveryKeyVersion: input.recoveryKeyVersion ?? 0,
+        ...(input.publicKeyX25519 ? { publicKeyX25519: toPrismaBytes(input.publicKeyX25519) } : {}),
+        ...(input.encryptedPrivateKeyX25519
+          ? { encryptedPrivateKeyX25519: toPrismaBytes(input.encryptedPrivateKeyX25519) }
+          : {}),
+        ...(input.privateKeyNonce ? { privateKeyNonce: toPrismaBytes(input.privateKeyNonce) } : {})
       }
     });
 
@@ -65,6 +87,97 @@ export async function createUserWithRecoveryCodes(input: CreateUserInput) {
     });
 
     return user;
+  });
+}
+
+export async function rotateUserSecretsWithRecovery(input: {
+  userId: string;
+  expectedRecoveryKeyVersion: number;
+  newAuthVerifierHash: string;
+  newUserServerSalt: Buffer;
+  newAuthSalt: Buffer;
+  newEncryptedDek: Buffer;
+  newKekNonce: Buffer;
+  newRecoveryKdfSalt: Buffer;
+  newRecoveryAuthSalt: Buffer;
+  newRecoveryVerifierHash: string;
+  newRecoveryEncryptedDek: Buffer;
+  newRecoveryKekNonce: Buffer;
+  newRecoveryCodeHashes?: string[];
+}) {
+  const prisma = getPrismaClient();
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.user.updateMany({
+      where: {
+        id: input.userId,
+        recoveryKeyVersion: input.expectedRecoveryKeyVersion
+      },
+      data: {
+        authVerifierHash: input.newAuthVerifierHash,
+        userServerSalt: toPrismaBytes(input.newUserServerSalt),
+        authSalt: toPrismaBytes(input.newAuthSalt),
+        encryptedDek: toPrismaBytes(input.newEncryptedDek),
+        kekNonce: toPrismaBytes(input.newKekNonce),
+        recoveryKdfSalt: toPrismaBytes(input.newRecoveryKdfSalt),
+        recoveryAuthSalt: toPrismaBytes(input.newRecoveryAuthSalt),
+        recoveryVerifierHash: input.newRecoveryVerifierHash,
+        recoveryEncryptedDek: toPrismaBytes(input.newRecoveryEncryptedDek),
+        recoveryKekNonce: toPrismaBytes(input.newRecoveryKekNonce),
+        recoveryKeyVersion: { increment: 1 },
+        panicLocked: false
+      }
+    });
+
+    if (updated.count !== 1) {
+      return null;
+    }
+
+    if (input.newRecoveryCodeHashes && input.newRecoveryCodeHashes.length > 0) {
+      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${input.userId}, true)`;
+      const latest = await tx.recoveryCode.aggregate({
+        where: { userId: input.userId },
+        _max: { batchVersion: true }
+      });
+      const nextBatch = (latest._max.batchVersion ?? 0) + 1;
+      await tx.recoveryCode.updateMany({
+        where: { userId: input.userId, usedAt: null },
+        data: { usedAt: new Date() }
+      });
+      await tx.recoveryCode.createMany({
+        data: input.newRecoveryCodeHashes.map((codeHash) => ({
+          userId: input.userId,
+          codeHash,
+          batchVersion: nextBatch
+        }))
+      });
+    }
+
+    return tx.user.findUnique({
+      where: { id: input.userId },
+      include: {
+        webauthnCredentials: {
+          where: { revokedAt: null },
+          select: { id: true, credentialId: true }
+        }
+      }
+    });
+  });
+}
+
+export async function updateUserX25519Keys(input: {
+  userId: string;
+  publicKeyX25519: Buffer;
+  encryptedPrivateKeyX25519: Buffer;
+  privateKeyNonce: Buffer;
+}) {
+  const prisma = getPrismaClient();
+  return prisma.user.update({
+    where: { id: input.userId },
+    data: {
+      publicKeyX25519: toPrismaBytes(input.publicKeyX25519),
+      encryptedPrivateKeyX25519: toPrismaBytes(input.encryptedPrivateKeyX25519),
+      privateKeyNonce: toPrismaBytes(input.privateKeyNonce)
+    }
   });
 }
 

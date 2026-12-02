@@ -43,7 +43,10 @@ const envSchema = z.object({
   RATE_LIMIT_GLOBAL_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_AUTH_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
-  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(10)
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(10),
+  SMTP_HOST: z.string().min(1).default('127.0.0.1'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  SMTP_FROM: z.string().min(1).default('Prisma Vault Security <security@vault.local>')
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

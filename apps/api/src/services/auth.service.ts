@@ -37,7 +37,7 @@ import {
 
 export const REFRESH_COOKIE_NAME = 'pv_refresh';
 
-const SERVER_ARGON2_OPTIONS = {
+export const SERVER_ARGON2_OPTIONS = {
   memoryCost: 65_536,
   timeCost: 3,
   parallelism: 1
@@ -55,11 +55,11 @@ async function getSigningKey(): Promise<CryptoKey> {
   return cachedSigningKey;
 }
 
-function sha256Hex(raw: string): string {
+export function sha256Hex(raw: string): string {
   return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
 }
 
-function deterministicVaultId(userId: string): string {
+export function deterministicVaultId(userId: string): string {
   const hash = crypto.createHash('sha256').update(`prisma-vault:default-vault:${userId}`).digest();
   const b = Uint8Array.from(hash.subarray(0, 16));
   b[6] = ((b[6] ?? 0) & 0x0f) | 0x40;
@@ -68,7 +68,7 @@ function deterministicVaultId(userId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-async function issueAccessToken(user: {
+export async function issueAccessToken(user: {
   id: string;
   email: string;
   sessionId: string;
@@ -98,6 +98,8 @@ export async function initRegistration(email: string): Promise<RegisterInitRespo
 
   const userServerSalt = crypto.randomBytes(32);
   const authSalt = crypto.randomBytes(32);
+  const recoveryKdfSalt = crypto.randomBytes(32);
+  const recoveryAuthSalt = crypto.randomBytes(32);
   const registrationToken = crypto.randomBytes(24).toString('base64url');
 
   const redis = getRedisClient();
@@ -106,7 +108,9 @@ export async function initRegistration(email: string): Promise<RegisterInitRespo
     JSON.stringify({
       email: normalizedEmail,
       userServerSalt: userServerSalt.toString('base64'),
-      authSalt: authSalt.toString('base64')
+      authSalt: authSalt.toString('base64'),
+      recoveryKdfSalt: recoveryKdfSalt.toString('base64'),
+      recoveryAuthSalt: recoveryAuthSalt.toString('base64')
     }),
     'EX',
     600
@@ -116,6 +120,8 @@ export async function initRegistration(email: string): Promise<RegisterInitRespo
     registrationToken,
     userServerSalt: userServerSalt.toString('base64'),
     authSalt: authSalt.toString('base64'),
+    recoveryKdfSalt: recoveryKdfSalt.toString('base64'),
+    recoveryAuthSalt: recoveryAuthSalt.toString('base64'),
     kdfParams: { ...KDF_DEFAULTS }
   };
 }
@@ -136,6 +142,8 @@ export async function completeRegistration(
     email: string;
     userServerSalt: string;
     authSalt: string;
+    recoveryKdfSalt: string;
+    recoveryAuthSalt: string;
   };
   if (parsedReg.email !== payload.email.trim().toLowerCase()) {
     throw new AppError(400, ERROR_CODES.INVALID_CREDENTIALS, 'Registration email mismatch');
@@ -146,6 +154,16 @@ export async function completeRegistration(
     payload.recoveryCodes.map((code) => argon2Hash(code, SERVER_ARGON2_OPTIONS))
   );
 
+  const hasRecoveryWrapping =
+    Boolean(payload.recoveryAuthProof) &&
+    Boolean(payload.recoveryEncryptedDek) &&
+    Boolean(payload.recoveryKekNonce);
+
+  const recoveryVerifierHash =
+    hasRecoveryWrapping && payload.recoveryAuthProof
+      ? await argon2Hash(payload.recoveryAuthProof, SERVER_ARGON2_OPTIONS)
+      : undefined;
+
   const user = await createUserWithRecoveryCodes({
     email: parsedReg.email,
     authVerifierHash,
@@ -154,7 +172,24 @@ export async function completeRegistration(
     kdfParams: payload.kdfParams,
     encryptedDek: Buffer.from(payload.encryptedDek, 'base64'),
     kekNonce: Buffer.from(payload.kekNonce, 'base64'),
-    recoveryCodeHashes
+    recoveryCodeHashes,
+    ...(hasRecoveryWrapping && recoveryVerifierHash && payload.recoveryEncryptedDek && payload.recoveryKekNonce
+      ? {
+          recoveryKdfSalt: Buffer.from(parsedReg.recoveryKdfSalt, 'base64'),
+          recoveryAuthSalt: Buffer.from(parsedReg.recoveryAuthSalt, 'base64'),
+          recoveryVerifierHash,
+          recoveryEncryptedDek: Buffer.from(payload.recoveryEncryptedDek, 'base64'),
+          recoveryKekNonce: Buffer.from(payload.recoveryKekNonce, 'base64'),
+          recoveryKeyVersion: 1
+        }
+      : {}),
+    ...(payload.publicKeyX25519 && payload.encryptedPrivateKeyX25519 && payload.privateKeyNonce
+      ? {
+          publicKeyX25519: Buffer.from(payload.publicKeyX25519, 'base64'),
+          encryptedPrivateKeyX25519: Buffer.from(payload.encryptedPrivateKeyX25519, 'base64'),
+          privateKeyNonce: Buffer.from(payload.privateKeyNonce, 'base64')
+        }
+      : {})
   });
 
   const env = getEnv();
@@ -199,7 +234,13 @@ export async function completeRegistration(
       },
       encryptedDek: Buffer.from(user.encryptedDek).toString('base64'),
       kekNonce: Buffer.from(user.kekNonce).toString('base64'),
-      kdfParams: user.kdfParams as typeof KDF_DEFAULTS
+      kdfParams: user.kdfParams as typeof KDF_DEFAULTS,
+      recoveryKeyVersion: user.recoveryKeyVersion,
+      publicKeyX25519: user.publicKeyX25519 ? Buffer.from(user.publicKeyX25519).toString('base64') : null,
+      encryptedPrivateKeyX25519: user.encryptedPrivateKeyX25519
+        ? Buffer.from(user.encryptedPrivateKeyX25519).toString('base64')
+        : null,
+      privateKeyNonce: user.privateKeyNonce ? Buffer.from(user.privateKeyNonce).toString('base64') : null
     }
   };
 }
@@ -326,7 +367,13 @@ export async function loginWithDualSecret(
       },
       encryptedDek: Buffer.from(user.encryptedDek).toString('base64'),
       kekNonce: Buffer.from(user.kekNonce).toString('base64'),
-      kdfParams: user.kdfParams as typeof KDF_DEFAULTS
+      kdfParams: user.kdfParams as typeof KDF_DEFAULTS,
+      recoveryKeyVersion: user.recoveryKeyVersion,
+      publicKeyX25519: user.publicKeyX25519 ? Buffer.from(user.publicKeyX25519).toString('base64') : null,
+      encryptedPrivateKeyX25519: user.encryptedPrivateKeyX25519
+        ? Buffer.from(user.encryptedPrivateKeyX25519).toString('base64')
+        : null,
+      privateKeyNonce: user.privateKeyNonce ? Buffer.from(user.privateKeyNonce).toString('base64') : null
     }
   };
 }
