@@ -75,13 +75,13 @@
 - [x] Crear colección HTTP versionada en `bruno/` (`health/`, `auth/`, `vault/`, `documents/`, `emergency/`) con scripts de aserción y entornos `local.bru`.
 
 ### 1.3 Frontend Web (`apps/web`) y Web Worker
-- [ ] Configurar React 19 + Vite 6 + TypeScript 5.7 + Tailwind CSS v4 + `shadcn/ui` con soporte **bitema** (Light/Dark) y diseño **Mobile-First** accesible (WCAG AA).
-- [ ] Implementar `src/workers/crypto.worker.ts` y puente tipado RPC sin filtrar claves al hilo principal salvo la sesión estrictamente necesaria.
-- [ ] Implementar `src/lib/emergency-kit-pdf.ts` generando offline el **Emergency Kit PDF** imprimible con `Secret Key`, `Email` y los 10 códigos de recuperación offline.
-- [ ] Implementar `src/app/` (`Router`, `TanStack Query`, `ThemeProvider`, `VaultSessionProvider` con JWT solo en memoria y auto-lock configurable con `zeroize.ts`).
-- [ ] Implementar `src/features/auth/` (Registro Dual-Secret + onboarding Emergency Kit + Prelogin/Login en navegador limpio + WebAuthn browser).
-- [ ] Implementar `src/features/vault/` (CRUD de credenciales, TOTP con contador visual RFC 6238 en vivo, llaves SSH/cripto, notas seguras y búsqueda local en memoria).
-- [ ] Implementar `src/features/documents/` (subida y descarga en streaming por chunks de 1 MiB con barra de progreso, validación <= 50 MB y descifrado local).
+- [x] Configurar React 19 + Vite 6 + TypeScript 5.7 + Tailwind CSS v4 + `shadcn/ui` con soporte **bitema** (Light/Dark) y diseño **Mobile-First** accesible (WCAG AA).
+- [x] Implementar `src/workers/crypto.worker.ts` y puente tipado RPC sin filtrar claves al hilo principal salvo la sesión estrictamente necesaria.
+- [x] Implementar `src/lib/emergency-kit-pdf.ts` generando offline el **Emergency Kit PDF** imprimible con `Secret Key`, `Email` y los 10 códigos de recuperación offline.
+- [x] Implementar `src/app/` (`Router`, `TanStack Query`, `ThemeProvider`, `VaultSessionProvider` con JWT solo en memoria y auto-lock configurable con `zeroize.ts`).
+- [x] Implementar `src/features/auth/` (Registro Dual-Secret + onboarding Emergency Kit + Prelogin/Login en navegador limpio + WebAuthn browser).
+- [x] Implementar `src/features/vault/` (CRUD de credenciales, TOTP con contador visual RFC 6238 en vivo, llaves SSH/cripto, notas seguras y búsqueda local en memoria).
+- [x] Implementar `src/features/documents/` (subida y descarga en streaming por chunks de 1 MiB con barra de progreso, validación <= 50 MB y descifrado local).
 
 ### Checkpoint Fase 1
 - **Criterios de Aceptación:**
