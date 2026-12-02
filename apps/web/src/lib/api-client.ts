@@ -2,13 +2,21 @@ import type {
   ActiveSessionDto,
   AuditLogDto,
   AuthSessionResponse,
+  ClaimTrustedGrantResponse,
+  CreateTrustedGrantRequest,
   CreateVaultItemRequest,
   EncryptedDocumentDto,
   EncryptedVaultItemDto,
   LoginRequest,
+  LookupTrustedContactResponse,
   PreloginResponse,
+  PublishX25519KeysRequest,
+  RecoveryCompleteRequest,
+  RecoveryInitResponse,
+  RecoveryVerifyResponse,
   RegisterCompleteRequest,
   RegisterInitResponse,
+  TrustedGrantDto,
   UpdateVaultItemRequest
 } from '@prisma-vault/shared';
 import { KDF_DEFAULTS, SCHEMA_VERSION } from '@prisma-vault/shared';
@@ -23,6 +31,13 @@ export function getApiMode(): ApiMode {
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api/v1';
 
 // In-memory state for Demo mode (zero localStorage/sessionStorage secrets!)
+interface DemoGrantRecord {
+  grant: TrustedGrantDto;
+  encryptedGrantDek: string | null;
+  ephemeralPublicKey: string | null;
+  grantNonce: string | null;
+}
+
 interface DemoStore {
   initialized: boolean;
   email: string;
@@ -33,6 +48,16 @@ interface DemoStore {
   authProofB64: string;
   encryptedDekB64: string;
   kekNonceB64: string;
+  recoveryKdfSaltB64: string;
+  recoveryAuthSaltB64: string;
+  recoveryAuthProofB64: string;
+  recoveryEncryptedDekB64: string;
+  recoveryKekNonceB64: string;
+  recoveryKeyVersion: number;
+  publicKeyX25519B64: string | null;
+  encryptedPrivateKeyX25519B64: string | null;
+  privateKeyNonceB64: string | null;
+  pubkeyFingerprintSas: string | null;
   panicLocked: boolean;
   recoveryCodes: string[];
   webauthnKeys: Array<{
@@ -47,6 +72,7 @@ interface DemoStore {
   documents: EncryptedDocumentDto[];
   documentChunks: Map<string, ArrayBuffer[]>;
   auditLogs: AuditLogDto[];
+  trustedGrants: DemoGrantRecord[];
 }
 
 export const DEMO_ACCOUNT = {
@@ -56,6 +82,7 @@ export const DEMO_ACCOUNT = {
 } as const;
 
 let demoSecretKeyCache = '';
+let demoRecoveryMnemonicCache = '';
 
 function randomBase64(length: number): string {
   const bytes = new Uint8Array(length);
@@ -75,6 +102,16 @@ const demoStore: DemoStore = {
   authProofB64: '',
   encryptedDekB64: '',
   kekNonceB64: '',
+  recoveryKdfSaltB64: randomBase64(32),
+  recoveryAuthSaltB64: randomBase64(32),
+  recoveryAuthProofB64: '',
+  recoveryEncryptedDekB64: '',
+  recoveryKekNonceB64: '',
+  recoveryKeyVersion: 1,
+  publicKeyX25519B64: null,
+  encryptedPrivateKeyX25519B64: null,
+  privateKeyNonceB64: null,
+  pubkeyFingerprintSas: null,
   panicLocked: false,
   recoveryCodes: [
     DEMO_ACCOUNT.recoveryCode,
@@ -148,12 +185,16 @@ const demoStore: DemoStore = {
       metadataSafe: { dualSecret: true },
       createdAt: new Date(Date.now() - 86_400_000 * 15).toISOString()
     }
-  ]
+  ],
+  trustedGrants: []
 };
 
-export async function ensureDemoVaultSeeded(): Promise<{ secretKey: string }> {
+export async function ensureDemoVaultSeeded(): Promise<{
+  secretKey: string;
+  recoveryMnemonic: string;
+}> {
   if (demoStore.initialized && demoSecretKeyCache) {
-    return { secretKey: demoSecretKeyCache };
+    return { secretKey: demoSecretKeyCache, recoveryMnemonic: demoRecoveryMnemonicCache };
   }
 
   const prep = await cryptoClient.prepareRegistration({
@@ -161,13 +202,24 @@ export async function ensureDemoVaultSeeded(): Promise<{ secretKey: string }> {
     masterPassword: DEMO_ACCOUNT.masterPassword,
     userServerSaltB64: demoStore.userServerSaltB64,
     authSaltB64: demoStore.authSaltB64,
+    recoveryKdfSaltB64: demoStore.recoveryKdfSaltB64,
+    recoveryAuthSaltB64: demoStore.recoveryAuthSaltB64,
     kdfParams: { ...KDF_DEFAULTS }
   });
 
   demoSecretKeyCache = prep.secretKey;
+  demoRecoveryMnemonicCache = prep.recoveryMnemonic;
   demoStore.authProofB64 = prep.authProofB64;
   demoStore.encryptedDekB64 = prep.encryptedDekB64;
   demoStore.kekNonceB64 = prep.kekNonceB64;
+  demoStore.recoveryAuthProofB64 = prep.recoveryAuthProofB64;
+  demoStore.recoveryEncryptedDekB64 = prep.recoveryEncryptedDekB64;
+  demoStore.recoveryKekNonceB64 = prep.recoveryKekNonceB64;
+  demoStore.recoveryKeyVersion = 1;
+  demoStore.publicKeyX25519B64 = prep.publicKeyX25519B64;
+  demoStore.encryptedPrivateKeyX25519B64 = prep.encryptedPrivateKeyX25519B64;
+  demoStore.privateKeyNonceB64 = prep.privateKeyNonceB64;
+  demoStore.pubkeyFingerprintSas = prep.pubkeyFingerprintSas;
 
   const seedPayloads = [
     {
@@ -306,7 +358,7 @@ export async function ensureDemoVaultSeeded(): Promise<{ secretKey: string }> {
   demoStore.items = encryptedItems;
   demoStore.initialized = true;
 
-  return { secretKey: demoSecretKeyCache };
+  return { secretKey: demoSecretKeyCache, recoveryMnemonic: demoRecoveryMnemonicCache };
 }
 
 async function liveFetch<T>(
@@ -341,10 +393,14 @@ export const apiClient = {
     demoStore.email = email.trim().toLowerCase();
     demoStore.userServerSaltB64 = randomBase64(32);
     demoStore.authSaltB64 = randomBase64(32);
+    demoStore.recoveryKdfSaltB64 = randomBase64(32);
+    demoStore.recoveryAuthSaltB64 = randomBase64(32);
     return {
       registrationToken: randomBase64(24),
       userServerSalt: demoStore.userServerSaltB64,
       authSalt: demoStore.authSaltB64,
+      recoveryKdfSalt: demoStore.recoveryKdfSaltB64,
+      recoveryAuthSalt: demoStore.recoveryAuthSaltB64,
       kdfParams: { ...KDF_DEFAULTS }
     };
   },
@@ -360,10 +416,18 @@ export const apiClient = {
     demoStore.authProofB64 = payload.authProof;
     demoStore.encryptedDekB64 = payload.encryptedDek;
     demoStore.kekNonceB64 = payload.kekNonce;
+    demoStore.recoveryAuthProofB64 = payload.recoveryAuthProof ?? '';
+    demoStore.recoveryEncryptedDekB64 = payload.recoveryEncryptedDek ?? '';
+    demoStore.recoveryKekNonceB64 = payload.recoveryKekNonce ?? '';
+    demoStore.recoveryKeyVersion = payload.recoveryAuthProof ? 1 : 0;
+    demoStore.publicKeyX25519B64 = payload.publicKeyX25519 ?? null;
+    demoStore.encryptedPrivateKeyX25519B64 = payload.encryptedPrivateKeyX25519 ?? null;
+    demoStore.privateKeyNonceB64 = payload.privateKeyNonce ?? null;
     demoStore.recoveryCodes = [...payload.recoveryCodes];
     demoStore.items = [];
     demoStore.documents = [];
     demoStore.documentChunks.clear();
+    demoStore.trustedGrants = [];
     demoStore.initialized = true;
     demoStore.auditLogs.unshift({
       id: String(Date.now()),
@@ -387,7 +451,11 @@ export const apiClient = {
       },
       encryptedDek: demoStore.encryptedDekB64,
       kekNonce: demoStore.kekNonceB64,
-      kdfParams: { ...KDF_DEFAULTS }
+      kdfParams: { ...KDF_DEFAULTS },
+      recoveryKeyVersion: demoStore.recoveryKeyVersion,
+      publicKeyX25519: demoStore.publicKeyX25519B64,
+      encryptedPrivateKeyX25519: demoStore.encryptedPrivateKeyX25519B64,
+      privateKeyNonce: demoStore.privateKeyNonceB64
     };
   },
 
@@ -450,7 +518,11 @@ export const apiClient = {
       },
       encryptedDek: demoStore.encryptedDekB64,
       kekNonce: demoStore.kekNonceB64,
-      kdfParams: { ...KDF_DEFAULTS }
+      kdfParams: { ...KDF_DEFAULTS },
+      recoveryKeyVersion: demoStore.recoveryKeyVersion,
+      publicKeyX25519: demoStore.publicKeyX25519B64,
+      encryptedPrivateKeyX25519: demoStore.encryptedPrivateKeyX25519B64,
+      privateKeyNonce: demoStore.privateKeyNonceB64
     };
   },
 
@@ -772,5 +844,232 @@ export const apiClient = {
 
   rotateDemoRecoveryCodes(newCodes: string[]): void {
     demoStore.recoveryCodes = [...newCodes];
+  },
+
+  async recoveryInit(email: string): Promise<RecoveryInitResponse> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/recovery/init', { method: 'POST', body: JSON.stringify({ email }) });
+    }
+    await ensureDemoVaultSeeded();
+    if (email.trim().toLowerCase() !== demoStore.email) {
+      throw new Error('Cuenta no encontrada en modo Demo');
+    }
+    return {
+      recoveryKdfSalt: demoStore.recoveryKdfSaltB64,
+      recoveryAuthSalt: demoStore.recoveryAuthSaltB64,
+      kdfParams: { ...KDF_DEFAULTS },
+      recoveryKeyVersion: demoStore.recoveryKeyVersion
+    };
+  },
+
+  async recoveryVerify(payload: {
+    email: string;
+    recoveryAuthProof: string;
+  }): Promise<RecoveryVerifyResponse> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/recovery/verify', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    if (
+      payload.email.trim().toLowerCase() !== demoStore.email ||
+      payload.recoveryAuthProof !== demoStore.recoveryAuthProofB64
+    ) {
+      throw new Error('Recovery Key incorrecta');
+    }
+    const newUserServerSalt = randomBase64(32);
+    const newAuthSalt = randomBase64(32);
+    const newRecoveryKdfSalt = randomBase64(32);
+    const newRecoveryAuthSalt = randomBase64(32);
+    demoStore.userServerSaltB64 = newUserServerSalt;
+    demoStore.authSaltB64 = newAuthSalt;
+    demoStore.recoveryKdfSaltB64 = newRecoveryKdfSalt;
+    demoStore.recoveryAuthSaltB64 = newRecoveryAuthSalt;
+    return {
+      recoveryResetToken: randomBase64(32),
+      recoveryEncryptedDek: demoStore.recoveryEncryptedDekB64,
+      recoveryKekNonce: demoStore.recoveryKekNonceB64,
+      recoveryKeyVersion: demoStore.recoveryKeyVersion,
+      newUserServerSalt,
+      newAuthSalt,
+      newRecoveryKdfSalt,
+      newRecoveryAuthSalt,
+      kdfParams: { ...KDF_DEFAULTS }
+    };
+  },
+
+  async recoveryComplete(payload: RecoveryCompleteRequest): Promise<AuthSessionResponse> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/recovery/complete', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    demoStore.authProofB64 = payload.newAuthProof;
+    demoStore.encryptedDekB64 = payload.newEncryptedDek;
+    demoStore.kekNonceB64 = payload.newKekNonce;
+    demoStore.recoveryAuthProofB64 = payload.newRecoveryAuthProof;
+    demoStore.recoveryEncryptedDekB64 = payload.newRecoveryEncryptedDek;
+    demoStore.recoveryKekNonceB64 = payload.newRecoveryKekNonce;
+    demoStore.recoveryKeyVersion += 1;
+    if (payload.newRecoveryCodes) {
+      demoStore.recoveryCodes = [...payload.newRecoveryCodes];
+    }
+    demoStore.panicLocked = false;
+    demoStore.auditLogs.unshift({
+      id: String(Date.now()),
+      eventType: 'RECOVERY_KEY_USED_AND_ROTATED',
+      severity: 'CRITICAL',
+      outcome: 'SUCCESS',
+      ipAddress: '127.0.0.1',
+      userAgentSummary: navigator.userAgent.slice(0, 60),
+      metadataSafe: { newRkVersion: demoStore.recoveryKeyVersion },
+      createdAt: new Date().toISOString()
+    });
+    return {
+      accessToken: `demo-jwt-${randomBase64(16)}`,
+      expiresInSeconds: 600,
+      user: {
+        id: demoStore.userId,
+        email: demoStore.email,
+        vaultId: demoStore.vaultId,
+        panicLocked: false,
+        activeWebauthnCount: demoStore.webauthnKeys.filter((k) => !k.revokedAt).length
+      },
+      encryptedDek: demoStore.encryptedDekB64,
+      kekNonce: demoStore.kekNonceB64,
+      kdfParams: { ...KDF_DEFAULTS },
+      recoveryKeyVersion: demoStore.recoveryKeyVersion,
+      publicKeyX25519: demoStore.publicKeyX25519B64,
+      encryptedPrivateKeyX25519: demoStore.encryptedPrivateKeyX25519B64,
+      privateKeyNonce: demoStore.privateKeyNonceB64
+    };
+  },
+
+  async publishX25519Keys(
+    accessToken: string,
+    payload: PublishX25519KeysRequest
+  ): Promise<{ pubkeyFingerprintSha256: string }> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/emergency-access/keys', {
+        method: 'POST',
+        accessToken,
+        body: JSON.stringify(payload)
+      });
+    }
+    demoStore.publicKeyX25519B64 = payload.publicKeyX25519;
+    demoStore.encryptedPrivateKeyX25519B64 = payload.encryptedPrivateKeyX25519;
+    demoStore.privateKeyNonceB64 = payload.privateKeyNonce;
+    return { pubkeyFingerprintSha256: demoStore.pubkeyFingerprintSas ?? 'DEMO-SAS-KEY' };
+  },
+
+  async lookupTrustedContact(
+    accessToken: string,
+    email: string
+  ): Promise<LookupTrustedContactResponse> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/emergency-access/lookup-contact', {
+        method: 'POST',
+        accessToken,
+        body: JSON.stringify({ email })
+      });
+    }
+    return {
+      userId: '99999999-9999-4999-8999-999999999999',
+      email: email.trim().toLowerCase(),
+      publicKeyX25519: demoStore.publicKeyX25519B64 ?? randomBase64(32),
+      pubkeyFingerprintSha256: demoStore.pubkeyFingerprintSas ?? 'AAAA-BBBB-CCCC-DDDD-1111-2222-3333-4444'
+    };
+  },
+
+  async listEmergencyGrants(
+    accessToken: string
+  ): Promise<{ asOwner: TrustedGrantDto[]; asContact: TrustedGrantDto[] }> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/emergency-access/grants', { accessToken });
+    }
+    return {
+      asOwner: demoStore.trustedGrants.map((g) => g.grant),
+      asContact: []
+    };
+  },
+
+  async createEmergencyGrant(
+    accessToken: string,
+    payload: CreateTrustedGrantRequest
+  ): Promise<{ grant: TrustedGrantDto }> {
+    if (getApiMode() === 'live') {
+      return liveFetch('/emergency-access/grants', {
+        method: 'POST',
+        accessToken,
+        body: JSON.stringify(payload)
+      });
+    }
+    const grant: TrustedGrantDto = {
+      id: crypto.randomUUID(),
+      ownerUserId: demoStore.userId,
+      ownerEmail: demoStore.email,
+      contactUserId: '99999999-9999-4999-8999-999999999999',
+      contactEmailSnapshot: payload.contactEmail.trim().toLowerCase(),
+      pubkeyFingerprintSha256: payload.pubkeyFingerprintSha256,
+      waitPeriodHours: payload.waitPeriodHours,
+      status: 'ACTIVE',
+      requestedAt: null,
+      unlockAt: null,
+      resolvedAt: null,
+      createdAt: new Date().toISOString()
+    };
+    demoStore.trustedGrants.unshift({
+      grant,
+      encryptedGrantDek: payload.encryptedGrantDek,
+      ephemeralPublicKey: payload.ephemeralPublicKey,
+      grantNonce: payload.grantNonce
+    });
+    return { grant };
+  },
+
+  async requestEmergencyAccess(
+    accessToken: string,
+    grantId: string
+  ): Promise<{ grant: TrustedGrantDto }> {
+    if (getApiMode() === 'live') {
+      return liveFetch(`/emergency-access/grants/${grantId}/request`, {
+        method: 'POST',
+        accessToken
+      });
+    }
+    const found = demoStore.trustedGrants.find((g) => g.grant.id === grantId);
+    if (!found) throw new Error('Grant no encontrado');
+    found.grant.status = 'WAITING';
+    found.grant.requestedAt = new Date().toISOString();
+    found.grant.unlockAt = new Date(
+      Date.now() + found.grant.waitPeriodHours * 3_600_000
+    ).toISOString();
+    return { grant: found.grant };
+  },
+
+  async rejectEmergencyAccess(
+    accessToken: string,
+    grantId: string
+  ): Promise<{ grant: TrustedGrantDto }> {
+    if (getApiMode() === 'live') {
+      return liveFetch(`/emergency-access/grants/${grantId}/reject`, {
+        method: 'POST',
+        accessToken
+      });
+    }
+    const found = demoStore.trustedGrants.find((g) => g.grant.id === grantId);
+    if (!found) throw new Error('Grant no encontrado');
+    found.grant.status = found.grant.status === 'WAITING' ? 'REJECTED' : 'REVOKED';
+    found.grant.resolvedAt = new Date().toISOString();
+    found.encryptedGrantDek = null;
+    found.ephemeralPublicKey = null;
+    found.grantNonce = null;
+    return { grant: found.grant };
+  },
+
+  async claimEmergencyAccess(
+    accessToken: string,
+    grantId: string
+  ): Promise<ClaimTrustedGrantResponse> {
+    if (getApiMode() === 'live') {
+      return liveFetch(`/emergency-access/grants/${grantId}/claim`, { accessToken });
+    }
+    throw new Error('La reclamación requiere modo Live entre dos cuentas reales');
   }
 };

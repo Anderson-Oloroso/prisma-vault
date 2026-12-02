@@ -42,7 +42,7 @@ export function RegisterPage({ onBackToUnlock }: { onBackToUnlock: () => void })
     setSubmitting(true);
     try {
       const recoveryCodes = generateRecoveryCodes(10);
-      const { secretKey } = await registerAccount({
+      const { secretKey, recoveryMnemonic, recoveryKeyVersion } = await registerAccount({
         email: email.trim(),
         masterPassword,
         recoveryCodes
@@ -51,6 +51,8 @@ export function RegisterPage({ onBackToUnlock }: { onBackToUnlock: () => void })
       setKit({
         email: email.trim().toLowerCase(),
         secretKey,
+        recoveryMnemonic,
+        recoveryKeyVersion,
         recoveryCodes,
         webauthnLabels: ['Pendiente: registrar >= 2 llaves FIDO2 en Seguridad'],
         createdAtIso: new Date().toISOString(),
@@ -165,6 +167,7 @@ export function RegisterPage({ onBackToUnlock }: { onBackToUnlock: () => void })
       <EmergencyKitModal
         open={Boolean(kit)}
         kit={kit}
+        requireVerification
         onClose={() => void handleConfirmKit()}
         onConfirmSaved={() => void handleConfirmKit()}
       />
