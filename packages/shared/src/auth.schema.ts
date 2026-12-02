@@ -35,6 +35,8 @@ export const registerInitResponseSchema = z
     registrationToken: z.string().min(16),
     userServerSalt: base64String,
     authSalt: base64String,
+    recoveryKdfSalt: base64String,
+    recoveryAuthSalt: base64String,
     kdfParams: kdfParamsSchema
   })
   .strict();
@@ -47,7 +49,13 @@ export const registerCompleteRequestSchema = z
     encryptedDek: base64String,
     kekNonce: base64String,
     kdfParams: kdfParamsSchema,
-    recoveryCodes: z.array(z.string().min(16).max(64)).length(RECOVERY_CODE_COUNT)
+    recoveryCodes: z.array(z.string().min(16).max(64)).length(RECOVERY_CODE_COUNT),
+    recoveryAuthProof: base64String.optional(),
+    recoveryEncryptedDek: base64String.optional(),
+    recoveryKekNonce: base64String.optional(),
+    publicKeyX25519: base64String.optional(),
+    encryptedPrivateKeyX25519: base64String.optional(),
+    privateKeyNonce: base64String.optional()
   })
   .strict();
 
@@ -115,7 +123,11 @@ export const authSessionResponseSchema = z
       .strict(),
     encryptedDek: base64String,
     kekNonce: base64String,
-    kdfParams: kdfParamsSchema
+    kdfParams: kdfParamsSchema,
+    recoveryKeyVersion: z.number().int().nonnegative(),
+    publicKeyX25519: base64String.nullable(),
+    encryptedPrivateKeyX25519: base64String.nullable(),
+    privateKeyNonce: base64String.nullable()
   })
   .strict();
 

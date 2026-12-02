@@ -10,27 +10,62 @@ datasource db {
 }
 
 model User {
-  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email                String               @unique @db.Citext
-  authVerifierHash     String               @map("auth_verifier_hash")
-  userServerSalt       Bytes                @map("user_server_salt")
-  authSalt             Bytes                @map("auth_salt")
-  kdfParams            Json                 @map("kdf_params")
-  encryptedDek         Bytes                @map("encrypted_dek")
-  kekNonce             Bytes                @map("kek_nonce")
-  totpSecretEncrypted  String?              @map("totp_secret_encrypted")
-  panicLocked          Boolean              @default(false) @map("panic_locked")
-  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                     String                  @unique @db.Citext
+  authVerifierHash          String                  @map("auth_verifier_hash")
+  userServerSalt            Bytes                   @map("user_server_salt")
+  authSalt                  Bytes                   @map("auth_salt")
+  kdfParams                 Json                    @map("kdf_params")
+  encryptedDek              Bytes                   @map("encrypted_dek")
+  kekNonce                  Bytes                   @map("kek_nonce")
+  recoveryKdfSalt           Bytes?                  @map("recovery_kdf_salt")
+  recoveryAuthSalt          Bytes?                  @map("recovery_auth_salt")
+  recoveryVerifierHash      String?                 @map("recovery_verifier_hash")
+  recoveryEncryptedDek      Bytes?                  @map("recovery_encrypted_dek")
+  recoveryKekNonce          Bytes?                  @map("recovery_kek_nonce")
+  recoveryKeyVersion        Int                     @default(0) @map("recovery_key_version")
+  publicKeyX25519           Bytes?                  @map("public_key_x25519")
+  encryptedPrivateKeyX25519 Bytes?                  @map("encrypted_private_key_x25519")
+  privateKeyNonce           Bytes?                  @map("private_key_nonce")
+  totpSecretEncrypted       String?                 @map("totp_secret_encrypted")
+  panicLocked               Boolean                 @default(false) @map("panic_locked")
+  createdAt                 DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  webauthnCredentials  WebauthnCredential[]
-  recoveryCodes        RecoveryCode[]
-  sessions             Session[]
-  vaultItems           VaultItem[]
-  encryptedDocuments   EncryptedDocument[]
-  auditLogs            AuditLog[]
+  webauthnCredentials       WebauthnCredential[]
+  recoveryCodes             RecoveryCode[]
+  sessions                  Session[]
+  vaultItems                VaultItem[]
+  encryptedDocuments        EncryptedDocument[]
+  auditLogs                 AuditLog[]
+  ownedEmergencyGrants      TrustedEmergencyGrant[] @relation("OwnedGrants")
+  receivedEmergencyGrants   TrustedEmergencyGrant[] @relation("ReceivedGrants")
 
   @@map("users")
+}
+
+model TrustedEmergencyGrant {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerUserId             String    @map("owner_user_id") @db.Uuid
+  contactUserId           String    @map("contact_user_id") @db.Uuid
+  contactEmailSnapshot    String    @map("contact_email_snapshot") @db.Citext
+  pubkeyFingerprintSha256 String    @map("pubkey_fingerprint_sha256")
+  encryptedGrantDek       Bytes?    @map("encrypted_grant_dek")
+  ephemeralPublicKey      Bytes?    @map("ephemeral_public_key")
+  grantNonce              Bytes?    @map("grant_nonce")
+  waitPeriodHours         Int       @map("wait_period_hours") @db.SmallInt
+  status                  String    @default("ACTIVE")
+  requestedAt             DateTime? @map("requested_at") @db.Timestamptz(6)
+  unlockAt                DateTime? @map("unlock_at") @db.Timestamptz(6)
+  resolvedAt              DateTime? @map("resolved_at") @db.Timestamptz(6)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  owner                   User      @relation("OwnedGrants", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  contact                 User      @relation("ReceivedGrants", fields: [contactUserId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId, createdAt(sort: Desc)], map: "idx_trusted_grants_owner")
+  @@index([contactUserId, status, unlockAt], map: "idx_trusted_grants_contact")
+  @@map("trusted_emergency_grants")
 }
 
 model WebauthnCredential {

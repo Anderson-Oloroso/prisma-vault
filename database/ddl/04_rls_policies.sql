@@ -31,3 +31,16 @@ DROP POLICY IF EXISTS rls_encrypted_documents_owner ON encrypted_documents;
 CREATE POLICY rls_encrypted_documents_owner ON encrypted_documents
     USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
     WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+
+ALTER TABLE trusted_emergency_grants ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS rls_trusted_grants_participants ON trusted_emergency_grants;
+CREATE POLICY rls_trusted_grants_participants ON trusted_emergency_grants
+    USING (
+        owner_user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+        OR contact_user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    )
+    WITH CHECK (
+        owner_user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+        OR contact_user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+    );

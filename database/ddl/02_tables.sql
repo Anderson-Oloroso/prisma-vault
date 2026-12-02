@@ -2,18 +2,45 @@
 -- Source of truth: docs/ARCHITECTURE.md §5
 
 CREATE TABLE IF NOT EXISTS users (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email                   CITEXT NOT NULL UNIQUE,
-    auth_verifier_hash      TEXT NOT NULL,
-    user_server_salt        BYTEA NOT NULL CHECK (octet_length(user_server_salt) = 32),
-    auth_salt               BYTEA NOT NULL CHECK (octet_length(auth_salt) = 32),
-    kdf_params              JSONB NOT NULL,
-    encrypted_dek           BYTEA NOT NULL CHECK (octet_length(encrypted_dek) >= 32),
-    kek_nonce               BYTEA NOT NULL CHECK (octet_length(kek_nonce) = 24),
-    totp_secret_encrypted   TEXT,
-    panic_locked            BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id                          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email                       CITEXT NOT NULL UNIQUE,
+    auth_verifier_hash          TEXT NOT NULL,
+    user_server_salt            BYTEA NOT NULL CHECK (octet_length(user_server_salt) = 32),
+    auth_salt                   BYTEA NOT NULL CHECK (octet_length(auth_salt) = 32),
+    kdf_params                  JSONB NOT NULL,
+    encrypted_dek               BYTEA NOT NULL CHECK (octet_length(encrypted_dek) >= 32),
+    kek_nonce                   BYTEA NOT NULL CHECK (octet_length(kek_nonce) = 24),
+    recovery_kdf_salt           BYTEA CHECK (recovery_kdf_salt IS NULL OR octet_length(recovery_kdf_salt) = 32),
+    recovery_auth_salt          BYTEA CHECK (recovery_auth_salt IS NULL OR octet_length(recovery_auth_salt) = 32),
+    recovery_verifier_hash      TEXT,
+    recovery_encrypted_dek      BYTEA CHECK (recovery_encrypted_dek IS NULL OR octet_length(recovery_encrypted_dek) >= 32),
+    recovery_kek_nonce          BYTEA CHECK (recovery_kek_nonce IS NULL OR octet_length(recovery_kek_nonce) = 24),
+    recovery_key_version        INTEGER NOT NULL DEFAULT 0 CHECK (recovery_key_version >= 0),
+    public_key_x25519           BYTEA CHECK (public_key_x25519 IS NULL OR octet_length(public_key_x25519) = 32),
+    encrypted_private_key_x25519 BYTEA CHECK (encrypted_private_key_x25519 IS NULL OR octet_length(encrypted_private_key_x25519) >= 32),
+    private_key_nonce           BYTEA CHECK (private_key_nonce IS NULL OR octet_length(private_key_nonce) = 24),
+    totp_secret_encrypted       TEXT,
+    panic_locked                BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS trusted_emergency_grants (
+    id                          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id               UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    contact_user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    contact_email_snapshot      CITEXT NOT NULL,
+    pubkey_fingerprint_sha256   TEXT NOT NULL,
+    encrypted_grant_dek         BYTEA CHECK (encrypted_grant_dek IS NULL OR octet_length(encrypted_grant_dek) >= 32),
+    ephemeral_public_key        BYTEA CHECK (ephemeral_public_key IS NULL OR octet_length(ephemeral_public_key) = 32),
+    grant_nonce                 BYTEA CHECK (grant_nonce IS NULL OR octet_length(grant_nonce) = 24),
+    wait_period_hours           SMALLINT NOT NULL CHECK (wait_period_hours IN (48, 168, 336)),
+    status                      TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'WAITING', 'REJECTED', 'APPROVED_TIMEOUT', 'REVOKED')),
+    requested_at                TIMESTAMPTZ,
+    unlock_at                   TIMESTAMPTZ,
+    resolved_at                 TIMESTAMPTZ,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_trusted_grant_distinct_users CHECK (owner_user_id <> contact_user_id)
 );
 
 CREATE TABLE IF NOT EXISTS webauthn_credentials (
