@@ -6,19 +6,7 @@
     <meta name="theme-color" content="#0f4c81" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Prisma Vault — Bóveda Personal Zero-Knowledge</title>
-    <script>
-      (function () {
-        try {
-          var pref = localStorage.getItem('pv-theme');
-          var dark =
-            pref === 'dark' ||
-            (!pref && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (dark) {
-            document.documentElement.classList.add('dark');
-          }
-        } catch (_e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="min-h-screen antialiased">
     <div id="root"></div>
