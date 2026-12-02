@@ -1,0 +1,29 @@
+meta {
+  name: Vault Create Ciphertext Item
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/vault/items
+  body: json
+  auth: bearer
+}
+
+headers {
+  Origin: {{webOrigin}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "vaultId": "{{vaultId}}",
+    "itemType": "credential",
+    "encryptedPayload": "BASE64_CIPHERTEXT_FROM_WEB_WORKER",
+    "nonce": "BASE64_24_BYTE_NONCE_FROM_WORKER",
+    "schemaVersion": 1
+  }
+}
