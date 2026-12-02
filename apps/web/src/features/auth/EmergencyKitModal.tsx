@@ -1,0 +1,113 @@
+import { Printer, ShieldAlert } from 'lucide-react';
+import { Alert } from '../../components/ui/alert';
+import { Button } from '../../components/ui/button';
+import { Dialog } from '../../components/ui/dialog';
+import {
+  triggerOfflineEmergencyKitPrint,
+  type EmergencyKitPayload
+} from '../../lib/emergency-kit-pdf';
+
+export function EmergencyKitModal({
+  open,
+  onClose,
+  kit,
+  onConfirmSaved
+}: {
+  open: boolean;
+  onClose: () => void;
+  kit: EmergencyKitPayload | null;
+  onConfirmSaved?: () => void;
+}) {
+  if (!kit) return null;
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Hoja de Emergencia Física (Emergency Kit)"
+      description="Generada 100 % en tu navegador sin llamadas de red. Imprímela o guárdala en un USB cifrado offline."
+      className="max-w-2xl"
+    >
+      <div className="print-only-sheet space-y-4 rounded-lg border border-border bg-surface-elevated p-5 text-sm">
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <div>
+            <h3 className="text-base font-bold">PRISMA VAULT · EMERGENCY KIT</h3>
+            <p className="text-xs text-muted-foreground">Emitido: {kit.createdAtIso}</p>
+          </div>
+          <span className="rounded border border-border px-2 py-0.5 font-mono text-xs">
+            ZERO-KNOWLEDGE
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="text-xs font-semibold uppercase text-muted-foreground">Cuenta</p>
+            <p className="font-mono text-xs break-all">{kit.email}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase text-muted-foreground">URL Oficial</p>
+            <p className="font-mono text-xs break-all">{kit.vaultUrl}</p>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-accent/40 bg-surface p-3">
+          <p className="text-xs font-semibold uppercase text-accent">
+            Secret Key (128-bit + 12-bit Checksum Base32 Crockford)
+          </p>
+          <p className="mt-1 font-mono text-sm font-bold tracking-wider break-all">
+            {kit.secretKey}
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-dashed border-border bg-surface p-3">
+          <p className="text-xs font-semibold uppercase text-muted-foreground">
+            Espacio Manuscrito para Pista de Master Password (No escribir la clave completa aquí)
+          </p>
+          <div className="mt-4 border-b border-border" />
+        </div>
+
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">
+            10 Códigos de Recuperación 2FA (Un Solo Uso · Tachar al Usar)
+          </p>
+          <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+            {kit.recoveryCodes.map((code, i) => (
+              <div key={code} className="rounded border border-border bg-surface px-2.5 py-1.5">
+                {String(i + 1).padStart(2, '0')}. {code}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {kit.webauthnLabels.length > 0 ? (
+          <div>
+            <p className="text-xs font-semibold uppercase text-muted-foreground">
+              Llaves FIDO2 / WebAuthn Registradas
+            </p>
+            <p className="mt-1 text-xs">{kit.webauthnLabels.join(' · ')}</p>
+          </div>
+        ) : null}
+      </div>
+
+      <Alert variant="warning" className="no-print mt-4 flex items-start gap-2">
+        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+        <span>
+          El servidor nunca almacena tu <strong>Secret Key</strong> ni tu{' '}
+          <strong>Master Password</strong>. Si pierdes ambos, nadie podrá descifrar tu bóveda.
+        </span>
+      </Alert>
+
+      <div className="no-print mt-5 flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={triggerOfflineEmergencyKitPrint}>
+          <Printer className="h-4 w-4" />
+          Imprimir / Guardar PDF Offline
+        </Button>
+        {onConfirmSaved ? (
+          <Button onClick={onConfirmSaved}>Ya resguardé mi Hoja de Emergencia</Button>
+        ) : (
+          <Button onClick={onClose}>Cerrar</Button>
+        )}
+      </div>
+    </Dialog>
+  );
+}

@@ -101,7 +101,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Consecuencias:**
   - **Positivas:** Contratos Zod compartidos sin latencia de publicación, validación unificada en CI (KATs + unit + API + Playwright + `gitleaks`) y compilación independiente en Dockerfiles separados para `apps/web` y `apps/api`.
   - **Negativas / Riesgos:** Posibilidad accidental de mezclar dependencias de servidor en cliente o primitivas cliente en servidor si no se vigila el grafo de imports.
-  - **Mitigación:** Reglas ESLint bloqueantes en `.github/workflows/ci.yml` y revisión de `tsconfig.json` por paquete.
+  - **Mitigación:** Reglas ESLint bloqueantes en `.github/workflows/ci.yml` y revisión de `tsconfig.json` por paquete. *(Nota UI: se integran utilidades estándar de Tailwind v4 / shadcn/ui / RHF: `@tailwindcss/vite`, `lucide-react`, `clsx`, `tailwind-merge` y `@hookform/resolvers`).*
 
 ---
 
@@ -121,7 +121,7 @@ Este documento registra las 8 decisiones arquitectónicas fundamentales de **Pri
 - **Consecuencias:**
   - **Positivas:** Aislamiento por Row-Level Security (RLS), triggers de inmutabilidad en `audit_logs`, descargas y subidas paralelas de chunks de 1 MiB directo contra R2/MinIO sin saturar el API Node.js, y paridad fiel entre entorno local Docker y producción.
   - **Negativas / Riesgos:** Dos superficies de respaldo a coordinar (PostgreSQL + objetos R2) y necesidad de mantener sincronizados `database/ddl/` con `prisma/schema.prisma`.
-  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site. *(Nota de implementación: se fija `@prisma/client` / `prisma` en `6.19.x` y `zod` en `3.24.x` por compatibilidad estable directa con `@hookform/resolvers` y PostgreSQL `citext`/RLS sin requerir adaptadores experimentales de driver).*
+  - **Mitigación:** Script de verificación de integridad en CI/DQL y pipeline automatizado de backups `pg_dump` cifrado con `age` hacia R2 off-site. *(Nota de implementación: se fija `@prisma/client` / `prisma` en `6.19.x` por estabilidad directa con PostgreSQL `citext`/RLS sin requerir adaptadores experimentales de driver, y `zod >= 4.6.6` alineado con `STACK_TECH.md`).*
 
 ---
 

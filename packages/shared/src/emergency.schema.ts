@@ -40,7 +40,7 @@ export const auditLogDtoSchema = z
     outcome: z.enum(['SUCCESS', 'FAILURE', 'BLOCKED']),
     ipAddress: z.string().nullable(),
     userAgentSummary: z.string(),
-    metadataSafe: z.record(z.unknown()),
+    metadataSafe: z.record(z.string(), z.unknown()),
     createdAt: z.string().datetime()
   })
   .strict();

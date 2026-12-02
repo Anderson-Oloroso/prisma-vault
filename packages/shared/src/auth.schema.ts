@@ -76,7 +76,7 @@ export const loginRequestSchema = z
       z
         .object({
           method: z.literal('webauthn'),
-          assertionResponse: z.record(z.unknown())
+          assertionResponse: z.record(z.string(), z.unknown())
         })
         .strict(),
       z
