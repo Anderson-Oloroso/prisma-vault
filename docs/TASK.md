@@ -18,12 +18,12 @@
 - [x] Configurar `.github/workflows/ci.yml` con jobs iniciales: `gitleaks`, `pnpm audit --audit-level=high`, `lint`, `typecheck`.
 
 ### 0.2 Infraestructura Local Reproducible (`infra/docker/`)
-- [ ] Crear `infra/docker/docker-compose.yml` con servicios aislados y healthchecks:
+- [x] Crear `infra/docker/docker-compose.yml` con servicios aislados y healthchecks:
   - `postgres` (PostgreSQL 17 Alpine, volumen persistente)
   - `redis` (Redis 7 Alpine, AOF activado)
   - `minio` (servidor S3 local + job `minio-init` para crear bucket `prisma-vault-dev`)
   - `mailpit` (captura SMTP local para pruebas operativas no-OTP/notificaciones de seguridad)
-- [ ] Crear `apps/api/Dockerfile` y `apps/web/Dockerfile` multi-stage con usuario no-root.
+- [x] Crear `apps/api/Dockerfile` y `apps/web/Dockerfile` multi-stage con usuario no-root.
 
 ### 0.3 Data-First SQL (`database/`) y Contratos (`packages/shared`)
 - [ ] Escribir `database/ddl/01_extensions.sql` (`pgcrypto`, `citext`).
