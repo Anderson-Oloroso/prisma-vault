@@ -7,7 +7,12 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ## [Unreleased]
 
 ### Planned
-- **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
+- **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`prisma-vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
+
+## [0.2.2] - 2026-12-02
+
+### Changed
+- Alineación del dominio público de frontend en `render.yaml` (`APP_WEB_ORIGIN`, `CORS_ALLOWED_ORIGINS`, `WEBAUTHN_RP_ID`, `WEBAUTHN_EXPECTED_ORIGIN`) y `docs/DEPLOY_LOTUSNEO.md` hacia **`prisma-vault.lotusneo.dev`** manteniendo `api.vault.lotusneo.dev` para la API.
 
 ## [0.2.1] - 2026-12-02
 
@@ -58,7 +63,8 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Fixed
 - Alineación cruzada entre los 8 documentos en `fix/docs-coherence` (`AuthProof`, formato `Secret Key` de 28 símbolos Base32 Crockford con checksum de 12 bits, esquema PostgreSQL 17 unificado, excepción de migraciones Prisma en `.gitignore` y sintaxis `erDiagram` en Mermaid).
 
-[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.1.0...v0.1.1
