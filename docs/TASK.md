@@ -55,13 +55,13 @@
 **Objetivo:** Construir el motor criptográfico puro verificado con KATs, la API ESM completa con colección Bruno reproducible y la interfaz web funcional capaz de registrar, emitir Hoja de Emergencia, desbloquear en navegador limpio, gestionar ítems y subir/descargar documentos de hasta 50 MB por chunks.
 
 ### 1.1 Motor Criptográfico Cliente (`packages/crypto`)
-- [ ] Implementar `secret-key.ts`: generador CSPRNG de 128 bits + checksum de 12 bits en Base32 Crockford `PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX` (28 símbolos) y parser tolerante a guiones/espacios.
-- [ ] Implementar `kdf.ts`: derivación `Argon2id` vía `hash-wasm` (`64 MiB`, `t=3`, `p=1`, `32 bytes`) usando sal `SHA-256(normalized_email || user_server_salt || SK)`, más derivación cliente `AuthProof = Argon2id(AuthKey, auth_salt)`.
-- [ ] Implementar `hkdf.ts`: derivación `HKDF-SHA-256` (`@noble/hashes`) con dominios separados `"prisma-vault:v1:auth-key"` (`AuthKey`) y `"prisma-vault:v1:vault-wrap-key"` (`VaultWrapKey / KEK`).
-- [ ] Implementar `envelope.ts` y `aead.ts`: envoltura/desenvoltura de `Vault DEK` (256 bits) y `FileKey` (256 bits) más cifrado/descifrado `XChaCha20-Poly1305` (`@noble/ciphers`) con validación estricta de `AAD = user_id || vault_id || item_id || item_version || schema_version`.
-- [ ] Implementar `chunks.ts`: segmentación y cifrado/descifrado por bloques de **1 MiB** con `AAD = file_id || chunk_index || is_final_chunk`.
-- [ ] Implementar `zeroize.ts`: limpieza determinista `Uint8Array.fill(0)` y utilidades seguras para buffers temporales.
-- [ ] Implementar `packages/crypto/tests/kat.test.ts` cubriendo vectores oficiales (*Known Answer Tests*) de **RFC 9106** (Argon2id), **RFC 5869** (HKDF-SHA-256) y **draft-irtf-cfrg-xchacha** (XChaCha20-Poly1305), más pruebas de rechazo ante manipulación de 1 bit en `AAD` o truncamiento de chunks.
+- [x] Implementar `secret-key.ts`: generador CSPRNG de 128 bits + checksum de 12 bits en Base32 Crockford `PV1-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX` (28 símbolos) y parser tolerante a guiones/espacios.
+- [x] Implementar `kdf.ts`: derivación `Argon2id` vía `hash-wasm` (`64 MiB`, `t=3`, `p=1`, `32 bytes`) usando sal `SHA-256(normalized_email || user_server_salt || SK)`, más derivación cliente `AuthProof = Argon2id(AuthKey, auth_salt)`.
+- [x] Implementar `hkdf.ts`: derivación `HKDF-SHA-256` (`@noble/hashes`) con dominios separados `"prisma-vault:v1:auth-key"` (`AuthKey`) y `"prisma-vault:v1:vault-wrap-key"` (`VaultWrapKey / KEK`).
+- [x] Implementar `envelope.ts` y `aead.ts`: envoltura/desenvoltura de `Vault DEK` (256 bits) y `FileKey` (256 bits) más cifrado/descifrado `XChaCha20-Poly1305` (`@noble/ciphers`) con validación estricta de `AAD = user_id || vault_id || item_id || item_version || schema_version`.
+- [x] Implementar `chunks.ts`: segmentación y cifrado/descifrado por bloques de **1 MiB** con `AAD = file_id || chunk_index || is_final_chunk`.
+- [x] Implementar `zeroize.ts`: limpieza determinista `Uint8Array.fill(0)` y utilidades seguras para buffers temporales.
+- [x] Implementar `packages/crypto/tests/kat.test.ts` cubriendo vectores oficiales (*Known Answer Tests*) de **RFC 9106** (Argon2id), **RFC 5869** (HKDF-SHA-256) y **draft-irtf-cfrg-xchacha** (XChaCha20-Poly1305), más pruebas de rechazo ante manipulación de 1 bit en `AAD` o truncamiento de chunks.
 
 ### 1.2 Backend API ESM (`apps/api`) y Colección `bruno/`
 - [ ] Configurar `config/env.ts` (Zod estricto que aborta el arranque ante variables faltantes) y `config/logger.ts` (Pino con `redact` para headers, cookies, `authProof`, `recoveryCode` y tokens).
