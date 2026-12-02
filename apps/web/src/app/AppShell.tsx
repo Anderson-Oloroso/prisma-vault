@@ -5,9 +5,9 @@ import {
   Moon,
   Settings,
   ShieldAlert,
-  ShieldCheck,
   Sun
 } from 'lucide-react';
+import { PrismaVaultLogo } from '../components/brand/PrismaVaultLogo';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { getApiMode } from '../lib/api-client';
@@ -51,9 +51,7 @@ export function AppShell({
       <header className="no-print sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
+            <PrismaVaultLogo size={36} />
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold tracking-tight sm:text-base">Prisma Vault</span>

@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { AlertTriangle, CheckCircle2, KeyRound, Lock, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, KeyRound, Lock, Sparkles } from 'lucide-react';
+import { PrismaVaultLogo } from '../../components/brand/PrismaVaultLogo';
 import { useTheme } from '../../app/ThemeProvider';
 import { useVaultSession } from '../../app/VaultSessionProvider';
 import { Alert } from '../../components/ui/alert';
@@ -101,10 +102,8 @@ export function UnlockPage({
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-8 text-foreground">
       <div className="mb-4 flex w-full max-w-lg items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+        <div className="flex items-center gap-2.5">
+          <PrismaVaultLogo size={40} />
           <div>
             <h1 className="text-lg font-bold tracking-tight">Prisma Vault</h1>
             <p className="text-xs text-muted-foreground">Bóveda Zero-Knowledge</p>

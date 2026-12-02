@@ -4,6 +4,7 @@ import { Alert } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
 import { Dialog } from '../../components/ui/dialog';
 import { Switch } from '../../components/ui/switch';
+import { PrismaVaultLogo } from '../../components/brand/PrismaVaultLogo';
 import {
   triggerOfflineEmergencyKitPrint,
   type EmergencyKitPayload
@@ -55,11 +56,14 @@ export function EmergencyKitModal({
 
       <div className="print-only-sheet space-y-4 rounded-lg border border-border bg-surface-elevated p-5 text-sm">
         <div className="flex items-center justify-between border-b border-border pb-3">
-          <div>
-            <h3 className="text-base font-bold">PRISMA VAULT · EMERGENCY KIT</h3>
-            <p className="text-xs text-muted-foreground">
-              Emitido: {kit.createdAtIso} · Recovery Key v{kit.recoveryKeyVersion}
-            </p>
+          <div className="flex items-center gap-2.5">
+            <PrismaVaultLogo size={30} variant="monochrome" />
+            <div>
+              <h3 className="text-base font-bold">PRISMA VAULT · EMERGENCY KIT</h3>
+              <p className="text-xs text-muted-foreground">
+                Emitido: {kit.createdAtIso} · Recovery Key v{kit.recoveryKeyVersion}
+              </p>
+            </div>
           </div>
           <span className="rounded border border-border px-2 py-0.5 font-mono text-xs">
             ZERO-KNOWLEDGE

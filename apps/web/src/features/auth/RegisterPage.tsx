@@ -1,10 +1,11 @@
 import * as React from 'react';
-import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, KeyRound } from 'lucide-react';
 import { useVaultSession } from '../../app/VaultSessionProvider';
 import { Alert } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
+import { PrismaVaultLogo } from '../../components/brand/PrismaVaultLogo';
 import { generateRecoveryCodes, type EmergencyKitPayload } from '../../lib/emergency-kit-pdf';
 import { EmergencyKitModal } from './EmergencyKitModal';
 
@@ -76,7 +77,7 @@ export function RegisterPage({ onBackToUnlock }: { onBackToUnlock: () => void })
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-accent" />
+              <PrismaVaultLogo size={26} />
               Nueva Bóveda Dual-Secret
             </CardTitle>
             <Button variant="ghost" size="sm" onClick={onBackToUnlock}>
