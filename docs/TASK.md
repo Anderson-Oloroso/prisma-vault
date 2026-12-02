@@ -26,14 +26,14 @@
 - [x] Crear `apps/api/Dockerfile` y `apps/web/Dockerfile` multi-stage con usuario no-root.
 
 ### 0.3 Data-First SQL (`database/`) y Contratos (`packages/shared`)
-- [ ] Escribir `database/ddl/01_extensions.sql` (`pgcrypto`, `citext`).
-- [ ] Escribir `database/ddl/02_tables.sql` con las 7 tablas exactas (`users`, `webauthn_credentials`, `recovery_codes`, `sessions`, `vault_items`, `encrypted_documents`, `audit_logs`) con constraints `CHECK`, `NOT NULL` y `FK ON DELETE CASCADE` (excepto auditoría).
-- [ ] Escribir `database/ddl/03_indexes.sql` con índices B-Tree compuestos y parciales (`deleted_at IS NULL`, `revoked_at IS NULL`).
-- [ ] Escribir `database/ddl/04_rls_policies.sql` habilitando Row-Level Security en tablas de dominio por `app.current_user_id`.
-- [ ] Escribir `database/dml/01_functions_triggers.sql` (`set_updated_at()` y trigger de inmutabilidad append-only para `audit_logs`).
-- [ ] Escribir `database/dql/01_audit_queries.sql` y `database/dql/02_integrity_checks.sql`.
-- [ ] Sincronizar `apps/api/prisma/schema.prisma` mediante introspección/validación contra `database/ddl/` y generar primera migración limpia.
-- [ ] Definir en `packages/shared/src/` esquemas Zod *ciphertext-only*, códigos de error estándar y DTOs compartidos.
+- [x] Escribir `database/ddl/01_extensions.sql` (`pgcrypto`, `citext`).
+- [x] Escribir `database/ddl/02_tables.sql` con las 7 tablas exactas (`users`, `webauthn_credentials`, `recovery_codes`, `sessions`, `vault_items`, `encrypted_documents`, `audit_logs`) con constraints `CHECK`, `NOT NULL` y `FK ON DELETE CASCADE` (excepto auditoría).
+- [x] Escribir `database/ddl/03_indexes.sql` con índices B-Tree compuestos y parciales (`deleted_at IS NULL`, `revoked_at IS NULL`).
+- [x] Escribir `database/ddl/04_rls_policies.sql` habilitando Row-Level Security en tablas de dominio por `app.current_user_id`.
+- [x] Escribir `database/dml/01_functions_triggers.sql` (`set_updated_at()` y trigger de inmutabilidad append-only para `audit_logs`).
+- [x] Escribir `database/dql/01_audit_queries.sql` y `database/dql/02_integrity_checks.sql`.
+- [x] Sincronizar `apps/api/prisma/schema.prisma` mediante introspección/validación contra `database/ddl/` y generar primera migración limpia.
+- [x] Definir en `packages/shared/src/` esquemas Zod *ciphertext-only*, códigos de error estándar y DTOs compartidos.
 
 ### Checkpoint Fase 0
 - **Criterios de Aceptación:**
