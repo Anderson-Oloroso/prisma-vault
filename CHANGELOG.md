@@ -9,6 +9,13 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Planned
 - **Fase 3:** Suite formal E2E con Playwright, validación continua en producción (`prisma-vault.lotusneo.dev` + `api.vault.lotusneo.dev`) y hardening adicional.
 
+## [0.3.2] - 2026-12-10
+
+### Fixed
+- **Registro y estabilidad en Render Free 512 MB (`apps/api`):** reemplazado el hasheo paralelo `Promise.all` de 10 códigos de recuperación por `hashRecoveryCodesSequentially` (evita picos Argon2id nativos simultáneos de >256 MiB en `auth.service.ts`, `recovery.service.ts` y `emergency.service.ts`).
+- **Validación temprana y normalización de llaves Ed25519 (`apps/api` + `scripts/generate-prod-secrets.mjs`):** `normalizePemEnv` elimina comillas exteriores accidentales y normaliza `\n`; `server.ts` y `completeRegistration` validan las llaves antes de crear usuarios en PostgreSQL, y `error-handler.ts` mapea `P2002` a `409 Conflict`.
+- **Seguridad `same-site` y UX de arranque (`security-headers.ts` + `apps/web/src/lib/api-client.ts`):** `Cross-Origin-Resource-Policy: same-site` y reintento automático único + mensajes claros en español ante *cold start* `502/503/504` en Render Free.
+
 ## [0.3.1] - 2026-12-02
 
 ### Changed
@@ -73,7 +80,8 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 ### Fixed
 - Alineación cruzada entre los 8 documentos en `fix/docs-coherence` (`AuthProof`, formato `Secret Key` de 28 símbolos Base32 Crockford con checksum de 12 bits, esquema PostgreSQL 17 unificado, excepción de migraciones Prisma en `.gitignore` y sintaxis `erDiagram` en Mermaid).
 
-[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Anderson-Oloroso/prisma-vault/compare/v0.2.1...v0.2.2

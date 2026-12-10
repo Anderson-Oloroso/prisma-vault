@@ -12,6 +12,11 @@ import {
 } from '@prisma-vault/shared';
 import { importPKCS8, SignJWT } from 'jose';
 import { getEnv } from '../config/env.js';
+import {
+  hashRecoveryCodesSequentially,
+  normalizePemEnv,
+  SERVER_ARGON2_OPTIONS
+} from '../config/crypto-env.js';
 import { getRedisClient } from '../config/redis.js';
 import { AppError } from '../middleware/error-handler.js';
 import { appendAuditLog } from '../repositories/audit.repository.js';
@@ -37,22 +42,22 @@ import {
 
 export const REFRESH_COOKIE_NAME = 'pv_refresh';
 
-export const SERVER_ARGON2_OPTIONS = {
-  memoryCost: 65_536,
-  timeCost: 3,
-  parallelism: 1
-} as const;
+export { SERVER_ARGON2_OPTIONS };
 
 let cachedSigningKey: CryptoKey | null = null;
 
-async function getSigningKey(): Promise<CryptoKey> {
+export async function getSigningKey(): Promise<CryptoKey> {
   if (cachedSigningKey) {
     return cachedSigningKey;
   }
   const env = getEnv();
-  const pem = env.JWT_EDDSA_PRIVATE_KEY_PEM.replace(/\\n/g, '\n');
+  const pem = normalizePemEnv(env.JWT_EDDSA_PRIVATE_KEY_PEM);
   cachedSigningKey = await importPKCS8(pem, 'EdDSA');
   return cachedSigningKey;
+}
+
+export function resetJwtSigningCacheForTesting(): void {
+  cachedSigningKey = null;
 }
 
 export function sha256Hex(raw: string): string {
@@ -130,13 +135,15 @@ export async function completeRegistration(
   payload: RegisterCompleteRequest,
   ctx: { ipAddress: string | null; userAgent: string }
 ): Promise<{ session: AuthSessionResponse; refreshToken: string }> {
+  // Validate signing key before mutating Redis/PostgreSQL to avoid partial account creation
+  await getSigningKey();
+
   const redis = getRedisClient();
   const regKey = `pv:reg:${payload.registrationToken}`;
   const cached = await redis.get(regKey);
   if (!cached) {
     throw new AppError(400, ERROR_CODES.INVALID_CREDENTIALS, 'Registration token expired');
   }
-  await redis.del(regKey);
 
   const parsedReg = JSON.parse(cached) as {
     email: string;
@@ -150,9 +157,7 @@ export async function completeRegistration(
   }
 
   const authVerifierHash = await argon2Hash(payload.authProof, SERVER_ARGON2_OPTIONS);
-  const recoveryCodeHashes = await Promise.all(
-    payload.recoveryCodes.map((code) => argon2Hash(code, SERVER_ARGON2_OPTIONS))
-  );
+  const recoveryCodeHashes = await hashRecoveryCodesSequentially(payload.recoveryCodes);
 
   const hasRecoveryWrapping =
     Boolean(payload.recoveryAuthProof) &&
@@ -163,6 +168,8 @@ export async function completeRegistration(
     hasRecoveryWrapping && payload.recoveryAuthProof
       ? await argon2Hash(payload.recoveryAuthProof, SERVER_ARGON2_OPTIONS)
       : undefined;
+
+  await redis.del(regKey);
 
   const user = await createUserWithRecoveryCodes({
     email: parsedReg.email,

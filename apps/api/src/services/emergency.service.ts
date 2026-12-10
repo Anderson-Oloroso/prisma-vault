@@ -1,4 +1,4 @@
-import { hash as argon2Hash } from '@node-rs/argon2';
+import { hashRecoveryCodesSequentially } from '../config/crypto-env.js';
 import {
   ERROR_CODES,
   type ActiveSessionDto,
@@ -76,11 +76,7 @@ export async function rotateRecoveryCodes(
   payload: RotateRecoveryCodesRequest,
   ctx: { ipAddress: string | null; userAgent: string }
 ) {
-  const hashes = await Promise.all(
-    payload.newRecoveryCodes.map((code) =>
-      argon2Hash(code, { memoryCost: 65_536, timeCost: 3, parallelism: 1 })
-    )
-  );
+  const hashes = await hashRecoveryCodesSequentially(payload.newRecoveryCodes);
   const batchVersion = await replaceRecoveryCodesBatch(userId, hashes);
 
   await appendAuditLog({

@@ -5,6 +5,8 @@ import { getEnv } from './config/env.js';
 import { logger } from './config/logger.js';
 import { disconnectPrisma } from './config/prisma.js';
 import { disconnectRedis } from './config/redis.js';
+import { getSigningKey } from './services/auth.service.js';
+import { getVerifyKey } from './middleware/auth-jwt.js';
 
 function loadRootEnvFile(): void {
   const candidates = [
@@ -43,6 +45,7 @@ function loadRootEnvFile(): void {
 loadRootEnvFile();
 
 const env = getEnv();
+await Promise.all([getSigningKey(), getVerifyKey()]);
 const app = createApp();
 
 const server = app.listen(env.PORT, () => {
