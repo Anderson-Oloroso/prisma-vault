@@ -42,6 +42,19 @@ export function errorHandler(
     return;
   }
 
+  if (typeof err === 'object' && err !== null && 'code' in err && (err as { code?: unknown }).code === 'P2002') {
+    const body: ProblemDetails = {
+      type: 'https://prisma-vault.local/errors/validation_error',
+      title: ERROR_CODES.VALIDATION_ERROR,
+      status: 409,
+      detail: 'Account or resource already exists',
+      code: ERROR_CODES.VALIDATION_ERROR,
+      instance: req.originalUrl
+    };
+    res.status(409).json(body);
+    return;
+  }
+
   logger.error({ err, path: req.originalUrl, method: req.method }, 'Unhandled API error');
 
   const body: ProblemDetails = {

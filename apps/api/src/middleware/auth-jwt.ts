@@ -2,6 +2,7 @@ import { ERROR_CODES } from '@prisma-vault/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { importSPKI, jwtVerify } from 'jose';
 import { getEnv } from '../config/env.js';
+import { normalizePemEnv } from '../config/crypto-env.js';
 import { AppError } from './error-handler.js';
 
 export interface AuthenticatedContext {
@@ -22,12 +23,12 @@ declare global {
 
 let cachedPublicKey: CryptoKey | null = null;
 
-async function getVerifyKey(): Promise<CryptoKey> {
+export async function getVerifyKey(): Promise<CryptoKey> {
   if (cachedPublicKey) {
     return cachedPublicKey;
   }
   const env = getEnv();
-  const pem = env.JWT_EDDSA_PUBLIC_KEY_PEM.replace(/\\n/g, '\n');
+  const pem = normalizePemEnv(env.JWT_EDDSA_PUBLIC_KEY_PEM);
   cachedPublicKey = await importSPKI(pem, 'EdDSA');
   return cachedPublicKey;
 }

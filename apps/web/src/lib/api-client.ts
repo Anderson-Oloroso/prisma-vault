@@ -361,34 +361,81 @@ export async function ensureDemoVaultSeeded(): Promise<{
   return { secretKey: demoSecretKeyCache, recoveryMnemonic: demoRecoveryMnemonicCache };
 }
 
+const COLD_START_STATUSES = new Set([502, 503, 504]);
+
+async function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
 async function liveFetch<T>(
   path: string,
-  options: RequestInit & { accessToken?: string | null } = {}
+  options: RequestInit & { accessToken?: string | null; retryColdStart?: boolean } = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers);
+  const { accessToken, retryColdStart = false, ...fetchInit } = options;
+  const headers = new Headers(fetchInit.headers);
   headers.set('Content-Type', 'application/json');
-  if (options.accessToken) {
-    headers.set('Authorization', `Bearer ${options.accessToken}`);
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`);
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include'
-  });
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
-    throw new Error(errBody.detail ?? `HTTP ${res.status}`);
+
+  const maxAttempts = retryColdStart ? 2 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...fetchInit,
+        headers,
+        credentials: 'include'
+      });
+
+      if (!res.ok) {
+        if (attempt < maxAttempts && COLD_START_STATUSES.has(res.status)) {
+          await waitMs(2500);
+          continue;
+        }
+        const errBody = (await res.json().catch(() => null)) as { detail?: string } | null;
+        if (errBody?.detail) {
+          throw new Error(errBody.detail);
+        }
+        if (COLD_START_STATUSES.has(res.status)) {
+          throw new Error(
+            `El servidor API (${res.status}) está despertando o reiniciándose; espera ~30 segundos e inténtalo de nuevo.`
+          );
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      if (res.status === 204) {
+        return undefined as T;
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      const isNetworkWakeError = err instanceof TypeError;
+      if (attempt < maxAttempts && isNetworkWakeError) {
+        await waitMs(2500);
+        continue;
+      }
+      if (isNetworkWakeError) {
+        throw new Error(
+          'No se pudo conectar con la API (puede estar despertando en Render o bloqueada por red/CORS). Espera 30 segundos y vuelve a intentarlo.'
+        );
+      }
+      throw err;
+    }
   }
-  if (res.status === 204) {
-    return undefined as T;
-  }
-  return (await res.json()) as T;
+
+  throw new Error('Error inesperado de comunicación con la API.');
 }
 
 export const apiClient = {
   async registerInit(email: string): Promise<RegisterInitResponse> {
     if (getApiMode() === 'live') {
-      return liveFetch('/auth/register/init', { method: 'POST', body: JSON.stringify({ email }) });
+      return liveFetch('/auth/register/init', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+        retryColdStart: true
+      });
     }
     demoStore.email = email.trim().toLowerCase();
     demoStore.userServerSaltB64 = randomBase64(32);
@@ -461,7 +508,11 @@ export const apiClient = {
 
   async prelogin(email: string): Promise<PreloginResponse> {
     if (getApiMode() === 'live') {
-      return liveFetch('/auth/prelogin', { method: 'POST', body: JSON.stringify({ email }) });
+      return liveFetch('/auth/prelogin', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+        retryColdStart: true
+      });
     }
     await ensureDemoVaultSeeded();
     if (email.trim().toLowerCase() !== demoStore.email) {

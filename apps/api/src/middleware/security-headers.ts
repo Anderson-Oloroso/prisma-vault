@@ -20,6 +20,7 @@ export function buildSecurityHeadersMiddleware(): RequestHandler[] {
           baseUri: ["'none'"]
         }
       },
+      crossOriginResourcePolicy: { policy: 'same-site' },
       hsts: {
         maxAge: 31_536_000,
         includeSubDomains: true,

@@ -10,6 +10,7 @@ import {
   type RecoveryVerifyResponse
 } from '@prisma-vault/shared';
 import { getEnv } from '../config/env.js';
+import { hashRecoveryCodesSequentially } from '../config/crypto-env.js';
 import { getRedisClient } from '../config/redis.js';
 import { AppError } from '../middleware/error-handler.js';
 import { appendAuditLog } from '../repositories/audit.repository.js';
@@ -141,7 +142,7 @@ export async function completeRecoveryAndRotate(
     SERVER_ARGON2_OPTIONS
   );
   const newRecoveryCodeHashes = payload.newRecoveryCodes
-    ? await Promise.all(payload.newRecoveryCodes.map((c) => argon2Hash(c, SERVER_ARGON2_OPTIONS)))
+    ? await hashRecoveryCodesSequentially(payload.newRecoveryCodes)
     : undefined;
 
   const updatedUser = await rotateUserSecretsWithRecovery({
